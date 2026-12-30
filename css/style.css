@@ -263,11 +263,16 @@ a {
   font-size: 13px;
   color: var(--text-muted);
   text-align: start;
+  text-decoration: none;
 }
 
 .foot-btn:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+.foot-link {
+  font-size: 12.5px;
 }
 
 /* Status dots */
@@ -1233,6 +1238,7 @@ a {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  text-decoration: none;
 }
 .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chatdock-shell-v6';
+const CACHE_NAME = 'chatdock-shell-v7';
 const SHELL_ASSETS = [
   './',
   './index.html',
