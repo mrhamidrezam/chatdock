@@ -194,12 +194,19 @@ function renderTopbarAndWelcome() {
 
   el('welcomeEndpoint').textContent = profile?.baseUrl || '—';
   const keyBadge = el('welcomeKeyBadge');
+  const sep = document.querySelector('.endpoint-sep');
   if (isLocal && !(profile?.apiKey || '').trim()) {
     keyBadge.textContent = t('localNoKeyBadge');
+    keyBadge.hidden = false;
+    if (sep) sep.hidden = false;
   } else if (ready) {
     keyBadge.textContent = t('keyReadyBadge');
+    keyBadge.hidden = false;
+    if (sep) sep.hidden = false;
   } else {
-    keyBadge.textContent = t('missingKeyNotice');
+    keyBadge.textContent = '';
+    keyBadge.hidden = true;
+    if (sep) sep.hidden = true;
   }
   el('missingKeyBanner').hidden = ready;
 }

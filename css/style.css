@@ -146,8 +146,9 @@ a {
   pointer-events: none;
 }
 
-.search-input {
-  padding-inline-start: 30px;
+.input.search-input,
+.input-sm.search-input {
+  padding-inline-start: 32px;
   background: var(--surface);
 }
 
@@ -317,7 +318,7 @@ a {
   background: var(--surface-2);
 }
 
-.pill-provider { font-weight: 600; white-space: nowrap; }
+.pill-provider { font-weight: 600; white-space: nowrap; unicode-bidi: isolate; }
 .pill-sep { color: var(--text-dim); }
 .pill-model {
   font-family: var(--font-mono);
@@ -928,6 +929,7 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 240px;
+  unicode-bidi: isolate;
 }
 
 .mode-options {
