@@ -1182,6 +1182,19 @@ a {
   color: var(--text-dim);
 }
 
+.foot-repo-link {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  unicode-bidi: isolate;
+}
+
+.foot-repo-link:hover {
+  text-decoration: underline;
+  color: var(--text);
+}
+
 /* Buttons & Inputs */
 .btn {
   display: inline-flex;
