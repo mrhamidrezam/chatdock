@@ -50,6 +50,9 @@ def check_html_and_js_references() -> None:
     for mode_id in ("modeSwitcher", "optsImage", "optsVideo", "optsAudio", "btnMic"):
         assert f'id="{mode_id}"' in html, f"Missing v2 multimodal element: {mode_id}"
 
+    store_code = (ROOT / "js" / "store.js").read_text(encoding="utf-8")
+    assert "profiles: []" in store_code and "chats: []" in store_code, "Initial state must start empty without default provider or chat"
+
     local_refs = re.findall(r'(?:href|src)="(\./[^"]+)"', html)
     assert local_refs, "No local asset references found in index.html"
     for ref in local_refs:

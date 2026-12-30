@@ -71,9 +71,9 @@
           <div class="switcher-wrap">
             <button id="btnQuickSwitch" type="button" class="model-pill" data-i18n-title="selectProviderModel">
               <span class="dot-status" id="topbarStatusDot"></span>
-              <span id="topbarProviderName" class="pill-provider">AvalAI</span>
-              <span class="pill-sep">/</span>
-              <span id="topbarModelName" class="pill-model" dir="ltr">gpt-4o-mini</span>
+              <span id="topbarProviderName" class="pill-provider" data-i18n="notConfigured">اتصال تنظیم نشده</span>
+              <span id="topbarPillSep" class="pill-sep" hidden>/</span>
+              <span id="topbarModelName" class="pill-model" dir="ltr" hidden></span>
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
             </button>
 
@@ -102,16 +102,16 @@
         <div id="welcomeView" class="welcome-view">
           <h1 data-i18n="welcomeTitle">از کجا شروع کنیم؟</h1>
 
-          <div class="welcome-endpoint">
+          <div id="welcomeEndpointRow" class="welcome-endpoint" hidden>
             <span class="dot-status" id="welcomeStatusDot"></span>
-            <span id="welcomeEndpoint" dir="ltr">https://api.avalai.ir/v1</span>
-            <span class="endpoint-sep">·</span>
-            <span id="welcomeKeyBadge" class="key-badge"></span>
+            <span id="welcomeEndpoint" dir="ltr"></span>
+            <span id="welcomeEndpointSep" class="endpoint-sep" hidden>·</span>
+            <span id="welcomeKeyBadge" class="key-badge" hidden></span>
           </div>
 
-          <div id="missingKeyBanner" class="notice-inline" hidden>
-            <span data-i18n="missingKeyNotice">کلید API برای این اتصال وارد نشده است.</span>
-            <button id="btnWelcomeConfigure" type="button" class="btn btn-surface btn-xs" data-i18n="configureProviderCta">تنظیم کلید و Base URL</button>
+          <div id="missingKeyBanner" class="notice-inline">
+            <span id="missingKeyBannerText" data-i18n="setupPrompt">برای شروع، یک پروایدر انتخاب کنید یا Base URL خود را وارد کنید.</span>
+            <button id="btnWelcomeConfigure" type="button" class="btn btn-primary btn-xs" data-i18n="setupCta">تنظیم پروایدر / Base URL</button>
           </div>
         </div>
 
@@ -136,7 +136,7 @@
               <button type="button" class="mode-tab" data-mode="video" role="tab" aria-selected="false" data-i18n="modeVideo">ویدیو</button>
               <button type="button" class="mode-tab" data-mode="audio" role="tab" aria-selected="false" data-i18n="modeAudio">صدا</button>
             </div>
-            <span id="composerModelTag" class="composer-model-tag">AvalAI</span>
+            <span id="composerModelTag" class="composer-model-tag" hidden></span>
           </div>
 
           <div id="modeOptionsBar" class="mode-options" hidden>
@@ -227,7 +227,7 @@
             </div>
             <div class="composer-bar-end">
               <button id="btnStop" type="button" class="btn btn-danger btn-sm" hidden data-i18n="stop">توقف</button>
-              <button id="btnSend" type="button" class="btn btn-primary btn-sm" data-i18n="send">ارسال</button>
+              <button id="btnSend" type="button" class="btn btn-primary btn-sm" data-i18n="send" disabled>ارسال</button>
             </div>
           </div>
         </div>
@@ -338,7 +338,7 @@
 
         <form id="providerForm" class="modal-form" autocomplete="off">
           <div class="field">
-            <div class="section-label" data-i18n="quickPresets">پروایدرهای آماده</div>
+            <div class="section-label" data-i18n="selectPresetHint">یک پروایدر آماده انتخاب کنید یا Base URL دلخواه بنویسید:</div>
             <div id="presetChips" class="preset-chips"></div>
           </div>
 

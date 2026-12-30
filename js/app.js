@@ -49,7 +49,9 @@ const state = loadState();
 let pendingAttachments = [];
 let editingMessageId = null;
 let editingDraftProfileId = null;
+let isUnsavedDraftProfile = false;
 let draftFetchedModels = [];
+let draftSystemPrompt = SYSTEM_PROMPT_PRESETS[0].prompt;
 let abortController = null;
 let isBusy = false;
 let streamRenderQueued = false;
@@ -80,6 +82,12 @@ function populateStaticSelects() {
   el('optVideoSize').innerHTML = VIDEO_SIZES.map((s) => `<option value="${s}">${s}</option>`).join('');
   el('optVideoSeconds').innerHTML = VIDEO_SECONDS.map((n) => `<option value="${n}">${n} ${escapeHtml(t('secondsUnit'))}</option>`).join('');
   el('optTtsVoice').innerHTML = TTS_VOICES.map((v) => `<option value="${v}">${v}</option>`).join('');
+}
+
+function updateSendButtonState() {
+  if (isBusy) return;
+  const hasInput = Boolean(el('composerInput').value.trim()) || pendingAttachments.length > 0;
+  el('btnSend').disabled = !hasInput;
 }
 
 function syncModeUi() {
@@ -156,7 +164,7 @@ function applyStaticI18n() {
 
 function populateSystemPresets() {
   const sel = el('systemPresetSelect');
-  const currentPrompt = getActiveChat(state)?.systemPrompt || '';
+  const currentPrompt = getActiveChat(state)?.systemPrompt ?? draftSystemPrompt;
   const isFa = getLang() === 'fa';
   sel.innerHTML = '';
 
@@ -179,36 +187,70 @@ function populateSystemPresets() {
 function renderTopbarAndWelcome() {
   const profile = getActiveProfile(state);
   const chat = getActiveChat(state);
-  const activeModel = (chat?.model || profile?.model || 'model').trim();
-  const ready = isProfileReady(profile);
-  const isLocal = isLocalUrl(profile?.baseUrl || '');
+  const sepTop = el('topbarPillSep');
+  const modelTop = el('topbarModelName');
+  const composerTag = el('composerModelTag');
+  const endpointRow = el('welcomeEndpointRow');
+  const keyBadge = el('welcomeKeyBadge');
+  const sepEnd = el('welcomeEndpointSep');
+  const banner = el('missingKeyBanner');
+  const bannerText = el('missingKeyBannerText');
+  const bannerBtn = el('btnWelcomeConfigure');
 
-  el('topbarProviderName').textContent = profile?.name || 'Provider';
-  el('topbarModelName').textContent = activeModel;
-  el('composerModelTag').textContent = profile?.name || 'Provider';
+  if (!profile) {
+    el('topbarProviderName').textContent = t('notConfigured');
+    sepTop.hidden = true;
+    modelTop.hidden = true;
+    composerTag.hidden = true;
+    el('topbarStatusDot').className = 'dot-status';
+    el('sidebarStatusDot').className = 'dot-status';
+    endpointRow.hidden = true;
+    bannerText.textContent = t('setupPrompt');
+    bannerBtn.textContent = t('setupCta');
+    banner.hidden = false;
+    return;
+  }
+
+  const activeModel = (chat?.model || profile.model || 'model').trim();
+  const ready = isProfileReady(profile);
+  const isLocal = isLocalUrl(profile.baseUrl || '');
+
+  el('topbarProviderName').textContent = profile.name || 'Provider';
+  sepTop.hidden = false;
+  modelTop.hidden = false;
+  modelTop.textContent = activeModel;
+  composerTag.hidden = false;
+  composerTag.textContent = profile.name || 'Provider';
 
   const dotCls = ready ? 'dot-status ready' : 'dot-status warn';
   el('topbarStatusDot').className = dotCls;
   el('sidebarStatusDot').className = dotCls;
   el('welcomeStatusDot').className = dotCls;
 
-  el('welcomeEndpoint').textContent = profile?.baseUrl || '—';
-  const keyBadge = el('welcomeKeyBadge');
-  const sep = document.querySelector('.endpoint-sep');
-  if (isLocal && !(profile?.apiKey || '').trim()) {
+  endpointRow.hidden = false;
+  el('welcomeEndpoint').textContent = profile.baseUrl || '—';
+
+  if (isLocal && !(profile.apiKey || '').trim()) {
     keyBadge.textContent = t('localNoKeyBadge');
     keyBadge.hidden = false;
-    if (sep) sep.hidden = false;
+    sepEnd.hidden = false;
   } else if (ready) {
     keyBadge.textContent = t('keyReadyBadge');
     keyBadge.hidden = false;
-    if (sep) sep.hidden = false;
+    sepEnd.hidden = false;
   } else {
     keyBadge.textContent = '';
     keyBadge.hidden = true;
-    if (sep) sep.hidden = true;
+    sepEnd.hidden = true;
   }
-  el('missingKeyBanner').hidden = ready;
+
+  if (ready) {
+    banner.hidden = true;
+  } else {
+    bannerText.textContent = t('missingKeyNotice');
+    bannerBtn.textContent = t('configureProviderCta');
+    banner.hidden = false;
+  }
 }
 
 function renderSidebar() {
@@ -217,6 +259,7 @@ function renderSidebar() {
   const activeChat = getActiveChat(state);
 
   const filtered = [...state.chats]
+    .filter((c) => Array.isArray(c?.messages) && c.messages.length > 0)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .filter((c) => {
       if (!query) return true;
@@ -483,6 +526,10 @@ function renderAttachments() {
 
 function renderQuickSwitchMenu() {
   const list = el('quickSwitchList');
+  if (!state.profiles.length) {
+    list.innerHTML = `<div class="empty-list">${escapeHtml(t('noSavedProfiles'))}</div>`;
+    return;
+  }
   const activeProfile = getActiveProfile(state);
   const activeChat = getActiveChat(state);
   const currentModel = activeChat?.model || activeProfile?.model;
@@ -505,7 +552,7 @@ function renderQuickSwitchMenu() {
 function syncDrawerFields() {
   const chat = getActiveChat(state);
   const profile = getActiveProfile(state);
-  el('systemPromptInput').value = chat?.systemPrompt || '';
+  el('systemPromptInput').value = chat ? (chat.systemPrompt || '') : draftSystemPrompt;
   el('paramTemp').value = String(state.settings.temperature);
   el('paramTempVal').textContent = Number(state.settings.temperature).toFixed(2);
   el('paramTopP').value = String(state.settings.topP);
@@ -514,6 +561,9 @@ function syncDrawerFields() {
   el('paramContext').value = String(state.settings.contextWindow);
   el('paramSttModel').value = profile?.sttModel || state.settings.sttModel || 'whisper-1';
   el('paramStream').checked = state.settings.stream !== false;
+  const hasMessages = Boolean(chat?.messages?.length);
+  el('btnExportMd').disabled = !hasMessages;
+  el('btnExportChatJson').disabled = !hasMessages;
   populateSystemPresets();
 }
 
@@ -524,6 +574,7 @@ function renderAll({ scrollBottom = false } = {}) {
   renderAttachments();
   syncDrawerFields();
   syncModeUi();
+  updateSendButtonState();
 }
 
 function autoGrowComposer() {
@@ -537,6 +588,7 @@ function setBusyUi(active) {
   el('btnSend').hidden = active;
   el('btnStop').hidden = !active;
   el('composerInput').disabled = active;
+  if (!active) updateSendButtonState();
 }
 
 function scheduleStreamRender() {
@@ -779,13 +831,21 @@ async function handleSend() {
   if (!text && !pendingAttachments.length) return;
 
   const profile = getActiveProfile(state);
-  const chat = getActiveChat(state);
-  if (!chat) return;
-
-  if (!isProfileReady(profile)) {
-    showError(t('errEmptyKey'));
+  if (!profile || !isProfileReady(profile)) {
+    showError(profile ? t('errEmptyKey') : t('setupPrompt'));
     openProviderModal(profile?.id);
     return;
+  }
+
+  let chat = getActiveChat(state);
+  if (!chat) {
+    chat = createChat({
+      profileId: profile.id,
+      model: profile.model,
+      systemPrompt: draftSystemPrompt
+    });
+    state.chats.unshift(chat);
+    state.activeChatId = chat.id;
   }
 
   const mode = state.settings.mode || 'chat';
@@ -808,6 +868,7 @@ async function handleSend() {
   pendingAttachments = [];
   autoGrowComposer();
   renderAttachments();
+  updateSendButtonState();
   saveState(state);
   renderSidebar();
 
@@ -833,8 +894,8 @@ async function toggleMicRecording() {
   }
 
   const profile = getActiveProfile(state);
-  if (!isProfileReady(profile)) {
-    showError(t('errEmptyKey'));
+  if (!profile || !isProfileReady(profile)) {
+    showError(profile ? t('errEmptyKey') : t('setupPrompt'));
     openProviderModal(profile?.id);
     return;
   }
@@ -862,6 +923,7 @@ async function toggleMicRecording() {
           const inp = el('composerInput');
           inp.value = `${inp.value ? `${inp.value.trim()} ` : ''}${res.text}`;
           autoGrowComposer();
+          updateSendButtonState();
           inp.focus();
         }
       } catch (err) {
@@ -909,6 +971,7 @@ async function processFiles(fileList) {
     }
   }
   renderAttachments();
+  updateSendButtonState();
 }
 
 /* Provider Modal */
@@ -933,13 +996,17 @@ function renderPresetChips(selectedId) {
 }
 
 function renderProfileList() {
+  if (!state.profiles.length) {
+    el('profileList').innerHTML = `<div class="empty-list">${escapeHtml(t('noSavedProfiles'))}</div>`;
+    return;
+  }
   const activeId = state.activeProfileId;
   el('profileList').innerHTML = state.profiles
     .map((p) => {
       const ready = isProfileReady(p);
       const cls = [
         'profile-item',
-        p.id === editingDraftProfileId ? 'selected' : '',
+        !isUnsavedDraftProfile && p.id === editingDraftProfileId ? 'selected' : '',
         p.id === activeId ? 'active-conn' : ''
       ]
         .filter(Boolean)
@@ -979,8 +1046,9 @@ function renderFetchedModelsList() {
     .join('');
 }
 
-function loadProfileIntoForm(profile) {
+function loadProfileIntoForm(profile, { unsaved = false } = {}) {
   editingDraftProfileId = profile.id;
+  isUnsavedDraftProfile = unsaved;
   el('pfName').value = profile.name || '';
   el('pfProtocol').value = profile.protocol === 'anthropic' ? 'anthropic' : 'openai';
   el('pfBaseUrl').value = profile.baseUrl || '';
@@ -995,6 +1063,8 @@ function loadProfileIntoForm(profile) {
   renderPresetChips(profile.providerId || 'custom');
   renderProfileList();
   el('providerForm').dataset.providerId = profile.providerId || 'custom';
+  el('btnDupProfile').hidden = unsaved;
+  el('btnDelProfile').hidden = unsaved;
   setProviderStatus('');
 }
 
@@ -1021,10 +1091,14 @@ function readDraftFromForm() {
 }
 
 function openProviderModal(profileId) {
-  const target = state.profiles.find((p) => p.id === profileId) || getActiveProfile(state);
   el('quickSwitchMenu').hidden = true;
   el('providerModalBackdrop').hidden = false;
-  loadProfileIntoForm(target);
+  if (!state.profiles.length) {
+    loadProfileIntoForm(createDefaultProfile('custom'), { unsaved: true });
+    return;
+  }
+  const target = state.profiles.find((p) => p.id === profileId) || getActiveProfile(state);
+  loadProfileIntoForm(target, { unsaved: false });
 }
 
 function closeProviderModal() {
@@ -1056,20 +1130,21 @@ function closeDrawer() {
 }
 
 function createNewChat() {
-  const profile = getActiveProfile(state);
   const current = getActiveChat(state);
-  const chat = createChat({
-    profileId: profile.id,
-    model: profile.model,
-    systemPrompt: current?.systemPrompt || SYSTEM_PROMPT_PRESETS[0].prompt
-  });
-  state.chats.unshift(chat);
-  state.activeChatId = chat.id;
-  editingMessageId = null;
-  saveState(state);
-  renderAll({ scrollBottom: true });
   el('sidebar').classList.remove('mobile-open');
   el('sidebarBackdrop').hidden = true;
+  editingMessageId = null;
+
+  // Standard UX: if already on an empty draft, never create duplicate empty chats.
+  if (!current || !current.messages?.length) {
+    el('composerInput').focus();
+    return;
+  }
+
+  draftSystemPrompt = current.systemPrompt || draftSystemPrompt;
+  state.activeChatId = '';
+  saveState(state);
+  renderAll({ scrollBottom: false });
   el('composerInput').focus();
 }
 
@@ -1113,11 +1188,7 @@ function bindEvents() {
       } else if (act === 'delete') {
         if (!window.confirm(t('confirmDeleteChat'))) return;
         state.chats = state.chats.filter((c) => c.id !== chatId);
-        if (!state.chats.length) {
-          const p = getActiveProfile(state);
-          state.chats.push(createChat({ profileId: p.id, model: p.model }));
-        }
-        if (state.activeChatId === chatId) state.activeChatId = state.chats[0].id;
+        if (state.activeChatId === chatId) state.activeChatId = '';
       }
       saveState(state);
       renderAll();
@@ -1189,8 +1260,8 @@ function bindEvents() {
     syncModeUi();
   });
   el('optImageModel').addEventListener('change', (ev) => {
-    getActiveProfile(state).imageModel = ev.target.value.trim();
-    saveState(state);
+    const p = getActiveProfile(state);
+    if (p) { p.imageModel = ev.target.value.trim(); saveState(state); }
   });
   el('optImageSize').addEventListener('change', (ev) => {
     state.settings.imageSize = ev.target.value;
@@ -1205,8 +1276,8 @@ function bindEvents() {
     saveState(state);
   });
   el('optVideoModel').addEventListener('change', (ev) => {
-    getActiveProfile(state).videoModel = ev.target.value.trim();
-    saveState(state);
+    const p = getActiveProfile(state);
+    if (p) { p.videoModel = ev.target.value.trim(); saveState(state); }
   });
   el('optVideoSize').addEventListener('change', (ev) => {
     state.settings.videoSize = ev.target.value;
@@ -1217,8 +1288,8 @@ function bindEvents() {
     saveState(state);
   });
   el('optTtsModel').addEventListener('change', (ev) => {
-    getActiveProfile(state).ttsModel = ev.target.value.trim();
-    saveState(state);
+    const p = getActiveProfile(state);
+    if (p) { p.ttsModel = ev.target.value.trim(); saveState(state); }
   });
   el('optTtsVoice').addEventListener('change', (ev) => {
     state.settings.ttsVoice = ev.target.value;
@@ -1239,7 +1310,10 @@ function bindEvents() {
 
   // Composer
   const input = el('composerInput');
-  input.addEventListener('input', autoGrowComposer);
+  input.addEventListener('input', () => {
+    autoGrowComposer();
+    updateSendButtonState();
+  });
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && !ev.shiftKey) {
       ev.preventDefault();
@@ -1273,6 +1347,7 @@ function bindEvents() {
     if (!btn) return;
     pendingAttachments.splice(Number(btn.dataset.attRemove), 1);
     renderAttachments();
+    updateSendButtonState();
   });
 
   // Drag & drop
@@ -1377,10 +1452,12 @@ function bindEvents() {
     const preset = SYSTEM_PROMPT_PRESETS.find((p) => p.id === ev.target.value);
     if (!preset) return;
     el('systemPromptInput').value = preset.prompt;
+    draftSystemPrompt = preset.prompt;
     const chat = getActiveChat(state);
     if (chat) { chat.systemPrompt = preset.prompt; saveState(state); }
   });
   el('systemPromptInput').addEventListener('input', (ev) => {
+    draftSystemPrompt = ev.target.value;
     const chat = getActiveChat(state);
     if (chat) { chat.systemPrompt = ev.target.value; saveState(state); }
   });
@@ -1406,7 +1483,8 @@ function bindEvents() {
   });
   el('paramSttModel').addEventListener('change', (ev) => {
     const val = ev.target.value.trim() || 'whisper-1';
-    getActiveProfile(state).sttModel = val;
+    const p = getActiveProfile(state);
+    if (p) p.sttModel = val;
     state.settings.sttModel = val;
     saveState(state);
   });
@@ -1472,38 +1550,39 @@ function bindEvents() {
     if (prof) loadProfileIntoForm(prof);
   });
   el('btnAddProfile').addEventListener('click', () => {
-    const fresh = createDefaultProfile('custom');
-    fresh.name = `Custom ${state.profiles.length + 1}`;
-    state.profiles.push(fresh);
-    loadProfileIntoForm(fresh);
-    saveState(state);
+    loadProfileIntoForm(createDefaultProfile('custom'), { unsaved: true });
+    el('pfBaseUrl').focus();
   });
   el('btnDupProfile').addEventListener('click', () => {
     const draft = readDraftFromForm();
     const copy = createDefaultProfile(draft.providerId);
     Object.assign(copy, draft, { id: copy.id, name: `${draft.name} (Copy)` });
     state.profiles.push(copy);
-    loadProfileIntoForm(copy);
+    loadProfileIntoForm(copy, { unsaved: false });
     saveState(state);
   });
   el('btnDelProfile').addEventListener('click', () => {
-    if (state.profiles.length <= 1) {
-      setProviderStatus(t('cannotDeleteLastProfile'), 'err');
-      return;
-    }
+    if (isUnsavedDraftProfile) return;
     if (!window.confirm(t('confirmDeleteProfile'))) return;
     state.profiles = state.profiles.filter((p) => p.id !== editingDraftProfileId);
-    if (state.activeProfileId === editingDraftProfileId) state.activeProfileId = state.profiles[0].id;
+    if (state.activeProfileId === editingDraftProfileId) {
+      state.activeProfileId = state.profiles[0]?.id || '';
+    }
     saveState(state);
-    loadProfileIntoForm(state.profiles[0]);
+    if (state.profiles.length) {
+      loadProfileIntoForm(state.profiles[0], { unsaved: false });
+    } else {
+      loadProfileIntoForm(createDefaultProfile('custom'), { unsaved: true });
+    }
     renderTopbarAndWelcome();
+    syncModeUi();
   });
   el('presetChips').addEventListener('click', (ev) => {
     const chip = ev.target.closest('[data-preset-id]');
     if (!chip) return;
     const preset = getProviderPreset(chip.dataset.presetId);
     el('providerForm').dataset.providerId = preset.id;
-    el('pfName').value = preset.name;
+    el('pfName').value = preset.id === 'custom' ? '' : preset.name;
     el('pfProtocol').value = preset.protocol;
     el('pfBaseUrl').value = preset.baseUrl;
     el('pfModel').value = preset.defaultModels[0] || '';
@@ -1512,6 +1591,9 @@ function bindEvents() {
     renderFetchedModelsList();
     renderPresetChips(preset.id);
     setProviderStatus('');
+    if (preset.requiresKey) el('pfApiKey').focus();
+    else if (!preset.baseUrl) el('pfBaseUrl').focus();
+    else el('pfModel').focus();
   });
   el('btnToggleKeyVis').addEventListener('click', () => {
     const keyInput = el('pfApiKey');
@@ -1581,6 +1663,7 @@ function bindEvents() {
     const idx = state.profiles.findIndex((p) => p.id === draft.id);
     if (idx >= 0) state.profiles[idx] = draft;
     else state.profiles.push(draft);
+    isUnsavedDraftProfile = false;
     state.activeProfileId = draft.id;
     const chat = getActiveChat(state);
     if (chat) {

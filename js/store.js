@@ -1,7 +1,7 @@
 import { getProviderPreset } from './providers.js';
 
-const STATE_KEY = 'chatdock_state_v2';
-const LEGACY_STATE_KEY = 'chatdock_state_v1';
+const STATE_KEY = 'chatdock_state_v3';
+const LEGACY_V2_KEY = 'chatdock_state_v2';
 const SESSION_KEYS_KEY = 'chatdock_session_keys_v1';
 
 function uid(prefix = 'id') {
@@ -25,11 +25,11 @@ function writeSessionKeys(map) {
   }
 }
 
-export function createDefaultProfile(providerId = 'avalai') {
+export function createDefaultProfile(providerId = 'custom') {
   const preset = getProviderPreset(providerId);
   return {
     id: uid('prof'),
-    name: preset.name,
+    name: providerId === 'custom' ? '' : preset.name,
     providerId: preset.id,
     protocol: preset.protocol,
     baseUrl: preset.baseUrl,
@@ -82,45 +82,57 @@ export function createChat({ profileId, model, systemPrompt = '', title = '' } =
 }
 
 function buildInitialState() {
-  const avalai = createDefaultProfile('avalai');
-  const ollama = createDefaultProfile('ollama');
-  const chat = createChat({ profileId: avalai.id, model: avalai.model });
   return {
-    version: 2,
-    activeProfileId: avalai.id,
-    activeChatId: chat.id,
-    profiles: [avalai, ollama],
-    chats: [chat],
+    version: 3,
+    activeProfileId: '',
+    activeChatId: '',
+    profiles: [],
+    chats: [],
     settings: createDefaultSettings()
   };
 }
 
+function isUntouchedAutoSeededProfile(p) {
+  if (!p) return true;
+  if ((p.apiKey || '').trim()) return false;
+  if (p.providerId === 'avalai' && p.baseUrl === 'https://api.avalai.ir/v1' && p.name === 'AvalAI (آوال‌ای‌آی)') {
+    return true;
+  }
+  if (p.providerId === 'ollama' && p.baseUrl === 'http://localhost:11434/v1' && p.name === 'Ollama (Local)') {
+    return true;
+  }
+  return false;
+}
+
 export function loadState() {
   let parsed = null;
-  let migratedFromV1 = false;
+  let migratedFromV2 = false;
   try {
-    const rawV2 = localStorage.getItem(STATE_KEY);
-    if (rawV2) {
-      parsed = JSON.parse(rawV2);
+    const rawV3 = localStorage.getItem(STATE_KEY);
+    if (rawV3) {
+      parsed = JSON.parse(rawV3);
     } else {
-      const rawV1 = localStorage.getItem(LEGACY_STATE_KEY);
-      if (rawV1) {
-        parsed = JSON.parse(rawV1);
-        migratedFromV1 = true;
+      const rawV2 = localStorage.getItem(LEGACY_V2_KEY);
+      if (rawV2) {
+        parsed = JSON.parse(rawV2);
+        migratedFromV2 = true;
       }
     }
   } catch {
     parsed = null;
   }
 
-  if (!parsed || !Array.isArray(parsed.profiles) || !parsed.profiles.length) {
-    const fresh = buildInitialState();
-    saveState(fresh);
-    return fresh;
+  if (!parsed || typeof parsed !== 'object') {
+    return buildInitialState();
   }
 
   const sessionKeys = readSessionKeys();
-  const profiles = parsed.profiles.map((p) => {
+  const rawProfiles = Array.isArray(parsed.profiles) ? parsed.profiles : [];
+  const keptProfiles = migratedFromV2
+    ? rawProfiles.filter((p) => !isUntouchedAutoSeededProfile(p) || Boolean(sessionKeys[p?.id]))
+    : rawProfiles;
+
+  const profiles = keptProfiles.map((p) => {
     const defaults = createDefaultProfile(p.providerId || 'custom');
     const keyStorage = p.keyStorage === 'session' ? 'session' : 'local';
     return {
@@ -137,61 +149,53 @@ export function loadState() {
 
   const activeProfileId = profiles.some((p) => p.id === parsed.activeProfileId)
     ? parsed.activeProfileId
-    : profiles[0].id;
+    : (profiles[0]?.id || '');
 
-  const chats = Array.isArray(parsed.chats) && parsed.chats.length
-    ? parsed.chats
-    : [createChat({ profileId: activeProfileId, model: profiles[0].model })];
-
-  const activeChatId = chats.some((c) => c.id === parsed.activeChatId)
-    ? parsed.activeChatId
-    : chats[0].id;
-
-  const mergedSettings = {
-    ...createDefaultSettings(),
-    ...(parsed.settings || {}),
-    ...(migratedFromV1 ? { theme: 'light' } : {})
-  };
+  const rawChats = Array.isArray(parsed.chats) ? parsed.chats : [];
+  const chats = rawChats.filter((c) => Array.isArray(c?.messages) && c.messages.length > 0);
+  const activeChatId = chats.some((c) => c.id === parsed.activeChatId) ? parsed.activeChatId : '';
 
   const state = {
-    version: 2,
+    version: 3,
     activeProfileId,
     activeChatId,
     profiles,
     chats,
-    settings: mergedSettings
+    settings: { ...createDefaultSettings(), ...(parsed.settings || {}) }
   };
 
-  if (migratedFromV1) saveState(state);
+  if (migratedFromV2) saveState(state);
   return state;
 }
 
 function sanitizeMessagesForStorage(chats, stripLargeDataUrls = false) {
-  return chats.map((chat) => ({
-    ...chat,
-    messages: (chat.messages || []).map((msg) => {
-      const media = Array.isArray(msg.media)
-        ? msg.media.map((m) => {
-            if (!m) return m;
-            const url = String(m.url || '');
-            if (url.startsWith('blob:')) return { ...m, url: '' };
-            if (stripLargeDataUrls && url.startsWith('data:') && url.length > 200_000) {
-              return { ...m, url: '' };
-            }
-            return { ...m };
-          })
-        : [];
-      const attachments = Array.isArray(msg.attachments)
-        ? msg.attachments.map((a) => {
-            if (stripLargeDataUrls && a?.dataUrl && a.dataUrl.length > 200_000) {
-              return { ...a, dataUrl: '' };
-            }
-            return { ...a };
-          })
-        : [];
-      return { ...msg, media, attachments };
-    })
-  }));
+  return chats
+    .filter((chat) => Array.isArray(chat?.messages) && chat.messages.length > 0)
+    .map((chat) => ({
+      ...chat,
+      messages: chat.messages.map((msg) => {
+        const media = Array.isArray(msg.media)
+          ? msg.media.map((m) => {
+              if (!m) return m;
+              const url = String(m.url || '');
+              if (url.startsWith('blob:')) return { ...m, url: '' };
+              if (stripLargeDataUrls && url.startsWith('data:') && url.length > 200_000) {
+                return { ...m, url: '' };
+              }
+              return { ...m };
+            })
+          : [];
+        const attachments = Array.isArray(msg.attachments)
+          ? msg.attachments.map((a) => {
+              if (stripLargeDataUrls && a?.dataUrl && a.dataUrl.length > 200_000) {
+                return { ...a, dataUrl: '' };
+              }
+              return { ...a };
+            })
+          : [];
+        return { ...msg, media, attachments };
+      })
+    }));
 }
 
 export function saveState(state) {
@@ -206,13 +210,23 @@ export function saveState(state) {
 
   writeSessionKeys(sessionKeys);
 
+  const nonEmptyChats = (state.chats || []).filter(
+    (c) => Array.isArray(c?.messages) && c.messages.length > 0
+  );
+  const validActiveChatId = nonEmptyChats.some((c) => c.id === state.activeChatId)
+    ? state.activeChatId
+    : '';
+  const validActiveProfileId = persistedProfiles.some((p) => p.id === state.activeProfileId)
+    ? state.activeProfileId
+    : (persistedProfiles[0]?.id || '');
+
   const writePayload = (stripLarge) => {
     const payload = {
-      version: 2,
-      activeProfileId: state.activeProfileId,
-      activeChatId: state.activeChatId,
+      version: 3,
+      activeProfileId: validActiveProfileId,
+      activeChatId: validActiveChatId,
       profiles: persistedProfiles,
-      chats: sanitizeMessagesForStorage(state.chats, stripLarge),
+      chats: sanitizeMessagesForStorage(nonEmptyChats, stripLarge),
       settings: state.settings
     };
     localStorage.setItem(STATE_KEY, JSON.stringify(payload));
@@ -230,11 +244,13 @@ export function saveState(state) {
 }
 
 export function getActiveProfile(state) {
+  if (!state.profiles.length) return null;
   return state.profiles.find((p) => p.id === state.activeProfileId) || state.profiles[0];
 }
 
 export function getActiveChat(state) {
-  return state.chats.find((c) => c.id === state.activeChatId) || state.chats[0];
+  if (!state.activeChatId) return null;
+  return state.chats.find((c) => c.id === state.activeChatId) || null;
 }
 
 export function makeMessage(role, content, extra = {}) {
@@ -293,7 +309,7 @@ export function exportWorkspace(state, includeKeys = false) {
     {
       app: 'ChatDock',
       exportedAt: new Date().toISOString(),
-      version: 2,
+      version: 3,
       keysIncluded: Boolean(includeKeys),
       activeProfileId: state.activeProfileId,
       activeChatId: state.activeChatId,
