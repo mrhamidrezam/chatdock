@@ -6,7 +6,7 @@ export const TTS_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'on
 export const PROVIDERS = [
   {
     id: 'avalai',
-    name: 'AvalAI (آوال‌ای‌آی)',
+    name: 'AvalAI (اول‌ای‌آی)',
     shortName: 'AvalAI',
     baseUrl: 'https://api.avalai.ir/v1',
     protocol: 'openai',
@@ -21,6 +21,26 @@ export const PROVIDERS = [
     imageModels: ['gpt-image-1', 'dall-e-3', 'imagen-3.0-generate-002', 'flux-pro'],
     videoModels: ['sora-2', 'veo-3.1-generate-001', 'veo-3.0-generate-001', 'gen4_turbo'],
     ttsModels: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd', 'gemini-2.5-flash-tts'],
+    sttModel: 'whisper-1',
+    extraHeaders: {}
+  },
+  {
+    id: 'gapgpt',
+    name: 'GapGPT (گپ‌جی‌پی‌تی)',
+    shortName: 'GapGPT',
+    baseUrl: 'https://api.gapgpt.ir/v1',
+    protocol: 'openai',
+    requiresKey: true,
+    defaultModels: [
+      'gpt-4o-mini',
+      'gpt-4o',
+      'gemini-2.5-flash',
+      'claude-sonnet-4-5',
+      'deepseek-chat'
+    ],
+    imageModels: ['gpt-image-1', 'dall-e-3'],
+    videoModels: [],
+    ttsModels: ['tts-1', 'tts-1-hd'],
     sttModel: 'whisper-1',
     extraHeaders: {}
   },

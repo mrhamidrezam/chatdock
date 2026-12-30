@@ -3,7 +3,7 @@
 # ChatDock
 
 **Local-first, bring-your-own-key AI studio in the browser.**  
-Chat, generate/edit **images**, render **videos**, synthesize **speech (TTS)**, and transcribe **voice (STT)** using **AvalAI**, **OpenAI**, **Google Gemini**, **Anthropic Claude**, **OpenRouter**, **Groq**, **DeepSeek**, **Ollama**, **LM Studio**, or any custom **Base URL**.
+Chat, generate/edit **images**, render **videos**, synthesize **speech (TTS)**, and transcribe **voice (STT)** using **AvalAI**, **GapGPT**, **OpenAI**, **Google Gemini**, **Anthropic Claude**, **OpenRouter**, **Groq**, **DeepSeek**, **Ollama**, **LM Studio**, or any custom **Base URL**.
 
 [![Live Demo](https://img.shields.io/badge/demo-live%20app-18181B?style=flat-square&logo=githubpages&logoColor=white)](https://mrhamidrezam.github.io/chatdock/)
 [![Zero Dependencies](https://img.shields.io/badge/build-zero%20step-555555?style=flat-square)](index.html)
@@ -42,7 +42,8 @@ No proxy server, no tracking, no accounts. Requests travel directly from your br
 
 | Provider | Protocol | Default Base URL | Notes |
 | --- | --- | --- | --- |
-| **AvalAI (آوال‌ای‌آی)** | OpenAI-Compatible | `https://api.avalai.ir/v1` | Chat, Image, Video, TTS, STT |
+| **AvalAI (اول‌ای‌آی)** | OpenAI-Compatible | `https://api.avalai.ir/v1` | Chat, Image, Video, TTS, STT |
+| **GapGPT (گپ‌جی‌پی‌تی)** | OpenAI-Compatible | `https://api.gapgpt.ir/v1` | Chat, Image, TTS, STT |
 | **OpenAI** | OpenAI-Compatible | `https://api.openai.com/v1` | Chat, Image, Video, TTS, STT |
 | **Google Gemini** | OpenAI-Compatible | `https://generativelanguage.googleapis.com/v1beta/openai` | Chat, Vision, Image |
 | **OpenRouter** | OpenAI-Compatible | `https://openrouter.ai/api/v1` | Multi-model routing, Image output |
