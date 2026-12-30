@@ -1,16 +1,18 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl" data-theme="dark">
+<html lang="fa" dir="rtl" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ChatDock — Private BYOK AI Workbench</title>
-  <meta name="description" content="Private, local-first BYOK AI workbench in the browser. Pick any provider (AvalAI, OpenAI, Gemini, Claude, OpenRouter, Groq, DeepSeek, Ollama) or custom Base URL with streaming, vision, thinking blocks, and RTL/Persian support." />
-  <meta name="theme-color" content="#090c10" />
+  <title>ChatDock</title>
+  <meta name="description" content="Local-first BYOK AI studio in the browser for chat, image generation, video generation, speech synthesis, and transcription across any OpenAI-compatible or Anthropic provider." />
+  <meta name="theme-color" content="#FAF9F6" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/estedad@5/index.css" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
@@ -25,19 +27,22 @@
     <aside id="sidebar" class="sidebar" aria-label="Conversations">
       <div class="sidebar-head">
         <div class="brand">
-          <img src="./icon.svg" alt="" class="brand-logo" width="24" height="24" />
+          <img src="./icon.svg" alt="" class="brand-logo" width="22" height="22" />
           <span class="brand-name">ChatDock</span>
         </div>
-        <button id="btnSidebarClose" type="button" class="icon-btn mobile-only" aria-label="Close menu">×</button>
+        <button id="btnSidebarClose" type="button" class="icon-btn mobile-only" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
       <button id="btnNewChat" type="button" class="btn btn-primary btn-block">
-        <span aria-hidden="true">+</span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         <span data-i18n="newChat">گفتگوی جدید</span>
       </button>
 
       <div class="search-wrap">
-        <input id="chatSearch" type="search" class="input input-sm" data-i18n-placeholder="searchChats" placeholder="جستجو در گفتگوها..." autocomplete="off" />
+        <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="chatSearch" type="search" class="input input-sm search-input" data-i18n-placeholder="searchChats" placeholder="جستجو..." autocomplete="off" />
       </div>
 
       <div id="chatList" class="chat-list" role="list"></div>
@@ -45,10 +50,10 @@
       <div class="sidebar-foot">
         <button id="btnOpenProviders" type="button" class="foot-btn">
           <span class="dot-status" id="sidebarStatusDot"></span>
-          <span data-i18n="providersBtn">پروایدر و Base URL</span>
+          <span data-i18n="providersBtn">اتصال و Base URL</span>
         </button>
         <button id="btnOpenBackup" type="button" class="foot-btn">
-          <span class="mono-glyph" aria-hidden="true">⇅</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span data-i18n="backupBtn">پشتیبان / خروجی</span>
         </button>
       </div>
@@ -60,7 +65,7 @@
       <header class="topbar">
         <div class="topbar-start">
           <button id="btnMenu" type="button" class="icon-btn" data-i18n-title="toggleSidebar" aria-label="Toggle sidebar">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
           </button>
 
           <div class="switcher-wrap">
@@ -68,12 +73,12 @@
               <span class="dot-status" id="topbarStatusDot"></span>
               <span id="topbarProviderName" class="pill-provider">AvalAI</span>
               <span class="pill-sep">/</span>
-              <span id="topbarModelName" class="pill-model">gpt-4o-mini</span>
-              <span class="pill-caret" aria-hidden="true">▾</span>
+              <span id="topbarModelName" class="pill-model" dir="ltr">gpt-4o-mini</span>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
             </button>
 
             <div id="quickSwitchMenu" class="popover-menu" hidden>
-              <div class="popover-head" data-i18n="quickSwitchTitle">تغییر سریع اتصال / مدل</div>
+              <div class="popover-head" data-i18n="quickSwitchTitle">تغییر سریع اتصال</div>
               <div id="quickSwitchList" class="popover-list"></div>
               <button id="btnQuickManage" type="button" class="popover-action" data-i18n="manageAllProviders">مدیریت کامل پروایدرها...</button>
             </div>
@@ -83,11 +88,11 @@
         <div class="topbar-end">
           <button id="btnLang" type="button" class="btn btn-ghost btn-xs mono-label" data-i18n-title="toggleLang">EN</button>
           <button id="btnTheme" type="button" class="icon-btn" data-i18n-title="toggleTheme" aria-label="Toggle theme">
-            <svg id="themeIconSun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg id="themeIconMoon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg id="themeIconSun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
-          <button id="btnDrawer" type="button" class="btn btn-surface btn-xs" data-i18n-title="parametersBtn">
-            <span aria-hidden="true">⚙</span>
-            <span class="hide-sm" data-i18n="parametersBtn">تنظیمات مدل</span>
+          <button id="btnDrawer" type="button" class="icon-btn" data-i18n-title="parametersBtn" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
           </button>
         </div>
       </header>
@@ -95,36 +100,18 @@
       <!-- Messages viewport -->
       <main id="chatViewport" class="chat-viewport">
         <div id="welcomeView" class="welcome-view">
-          <div class="welcome-badge">
+          <h1 data-i18n="welcomeTitle">از کجا شروع کنیم؟</h1>
+
+          <div class="welcome-endpoint">
             <span class="dot-status" id="welcomeStatusDot"></span>
             <span id="welcomeEndpoint" dir="ltr">https://api.avalai.ir/v1</span>
+            <span class="endpoint-sep">·</span>
             <span id="welcomeKeyBadge" class="key-badge"></span>
           </div>
-          <h1 data-i18n="welcomeTitle">میزکار خصوصی و محلی هوش مصنوعی</h1>
-          <p class="welcome-sub" data-i18n="welcomeSubtitle"></p>
 
-          <div id="missingKeyBanner" class="notice-banner" hidden>
+          <div id="missingKeyBanner" class="notice-inline" hidden>
             <span data-i18n="missingKeyNotice">کلید API برای این اتصال وارد نشده است.</span>
-            <button id="btnWelcomeConfigure" type="button" class="btn btn-primary btn-xs" data-i18n="configureProviderCta">تنظیم پروایدر / Base URL</button>
-          </div>
-
-          <div class="starter-grid">
-            <button type="button" class="starter-card" data-starter="1">
-              <strong data-i18n="starter1Title">مقایسه و دیباگ کد</strong>
-              <span data-i18n="starter1Prompt"></span>
-            </button>
-            <button type="button" class="starter-card" data-starter="2">
-              <strong data-i18n="starter2Title">ویرایش و بازنویسی فارسی</strong>
-              <span data-i18n="starter2Prompt"></span>
-            </button>
-            <button type="button" class="starter-card" data-starter="3">
-              <strong data-i18n="starter3Title">ترجمه دقیق فنی</strong>
-              <span data-i18n="starter3Prompt"></span>
-            </button>
-            <button type="button" class="starter-card" data-starter="4">
-              <strong data-i18n="starter4Title">طراحی معماری نرم‌افزار</strong>
-              <span data-i18n="starter4Prompt"></span>
-            </button>
+            <button id="btnWelcomeConfigure" type="button" class="btn btn-surface btn-xs" data-i18n="configureProviderCta">تنظیم کلید و Base URL</button>
           </div>
         </div>
 
@@ -135,19 +122,108 @@
       <footer class="composer-shell">
         <div id="errorToast" class="error-toast" hidden>
           <span id="errorToastText"></span>
-          <button id="btnDismissError" type="button" class="icon-btn" aria-label="Dismiss">×</button>
+          <button id="btnDismissError" type="button" class="icon-btn" aria-label="Dismiss">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
 
         <div class="composer-box">
+          <!-- Mode switcher + compact options -->
+          <div class="composer-top">
+            <div id="modeSwitcher" class="mode-tabs" role="tablist" aria-label="Mode">
+              <button type="button" class="mode-tab active" data-mode="chat" role="tab" aria-selected="true" data-i18n="modeChat">گفتگو</button>
+              <button type="button" class="mode-tab" data-mode="image" role="tab" aria-selected="false" data-i18n="modeImage">تصویر</button>
+              <button type="button" class="mode-tab" data-mode="video" role="tab" aria-selected="false" data-i18n="modeVideo">ویدیو</button>
+              <button type="button" class="mode-tab" data-mode="audio" role="tab" aria-selected="false" data-i18n="modeAudio">صدا</button>
+            </div>
+            <span id="composerModelTag" class="composer-model-tag">AvalAI</span>
+          </div>
+
+          <div id="modeOptionsBar" class="mode-options" hidden>
+            <!-- Image Options -->
+            <div id="optsImage" class="opts-row" hidden>
+              <label class="opt-field opt-grow">
+                <span data-i18n="imgModel">مدل تصویر</span>
+                <input id="optImageModel" type="text" class="opt-input mono-input" dir="ltr" list="imageModelList" placeholder="gpt-image-1" />
+                <datalist id="imageModelList"></datalist>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="imgSize">ابعاد</span>
+                <select id="optImageSize" class="opt-input mono-input" dir="ltr"></select>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="imgCount">تعداد</span>
+                <select id="optImageCount" class="opt-input mono-input">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                </select>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="imgQuality">کیفیت</span>
+                <select id="optImageQuality" class="opt-input">
+                  <option value="auto" data-i18n="qualityAuto">خودکار</option>
+                  <option value="standard" data-i18n="qualityStandard">استاندارد</option>
+                  <option value="hd" data-i18n="qualityHd">بالا (HD)</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Video Options -->
+            <div id="optsVideo" class="opts-row" hidden>
+              <label class="opt-field opt-grow">
+                <span data-i18n="vidModel">مدل ویدیو</span>
+                <input id="optVideoModel" type="text" class="opt-input mono-input" dir="ltr" list="videoModelList" placeholder="sora-2" />
+                <datalist id="videoModelList"></datalist>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="vidSize">ابعاد</span>
+                <select id="optVideoSize" class="opt-input mono-input" dir="ltr"></select>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="vidSeconds">مدت</span>
+                <select id="optVideoSeconds" class="opt-input mono-input"></select>
+              </label>
+            </div>
+
+            <!-- Audio TTS Options -->
+            <div id="optsAudio" class="opts-row" hidden>
+              <label class="opt-field opt-grow">
+                <span data-i18n="ttsModel">مدل صدا</span>
+                <input id="optTtsModel" type="text" class="opt-input mono-input" dir="ltr" list="ttsModelList" placeholder="gpt-4o-mini-tts" />
+                <datalist id="ttsModelList"></datalist>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="ttsVoice">گوینده</span>
+                <select id="optTtsVoice" class="opt-input mono-input" dir="ltr"></select>
+              </label>
+              <label class="opt-field">
+                <span data-i18n="ttsSpeed">سرعت</span>
+                <select id="optTtsSpeed" class="opt-input mono-input" dir="ltr">
+                  <option value="0.75">0.75x</option>
+                  <option value="1">1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
           <div id="attachmentsStrip" class="attachments-strip" hidden></div>
-          <textarea id="composerInput" rows="1" class="composer-input" dir="auto" data-i18n-placeholder="composerPlaceholder" placeholder="پیام خود را بنویسید..."></textarea>
+
+          <textarea id="composerInput" rows="1" class="composer-input" dir="auto" data-i18n-placeholder="placeholderChat" placeholder="پیامی بنویسید..."></textarea>
+
           <div class="composer-bar">
             <div class="composer-bar-start">
               <input id="fileInput" type="file" multiple accept="image/*,.txt,.md,.json,.csv,.py,.js,.ts,.tsx,.jsx,.php,.html,.css,.sql,.yaml,.yml,.toml,.xml,.log" hidden />
-              <button id="btnAttach" type="button" class="icon-btn" data-i18n-title="attachFile" aria-label="Attach file">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              <button id="btnAttach" type="button" class="icon-btn" data-i18n-title="attachFile" aria-label="Attach">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               </button>
-              <span id="composerModelTag" class="composer-model-tag" dir="ltr">AvalAI · gpt-4o-mini</span>
+              <button id="btnMic" type="button" class="icon-btn mic-btn" data-i18n-title="micStart" aria-label="Record voice">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+              </button>
+              <span id="micStatusText" class="mic-status-text" hidden></span>
             </div>
             <div class="composer-bar-end">
               <button id="btnStop" type="button" class="btn btn-danger btn-sm" hidden data-i18n="stop">توقف</button>
@@ -166,12 +242,14 @@
   <aside id="paramsDrawer" class="drawer" hidden aria-label="Parameters">
     <div class="drawer-head">
       <h2 data-i18n="drawerTitle">پارامترها و پرامپت سیستم</h2>
-      <button id="btnCloseDrawer" type="button" class="icon-btn" aria-label="Close">×</button>
+      <button id="btnCloseDrawer" type="button" class="icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
 
     <div class="drawer-body">
       <div class="field">
-        <label for="systemPresetSelect" data-i18n="systemPreset">قالب آماده پرامپت سیستم</label>
+        <label for="systemPresetSelect" data-i18n="systemPreset">قالب پرامپت سیستم</label>
         <select id="systemPresetSelect" class="input"></select>
       </div>
 
@@ -183,7 +261,7 @@
       <div class="field">
         <div class="range-head">
           <label for="paramTemp" data-i18n="temperature">خلاقیت (Temperature)</label>
-          <span id="paramTempVal" class="mono-val">0.7</span>
+          <span id="paramTempVal" class="mono-val">0.70</span>
         </div>
         <input id="paramTemp" type="range" min="0" max="2" step="0.05" value="0.7" />
       </div>
@@ -191,7 +269,7 @@
       <div class="field">
         <div class="range-head">
           <label for="paramTopP" data-i18n="topP">Top-P</label>
-          <span id="paramTopPVal" class="mono-val">1.0</span>
+          <span id="paramTopPVal" class="mono-val">1.00</span>
         </div>
         <input id="paramTopP" type="range" min="0.1" max="1" step="0.05" value="1" />
       </div>
@@ -202,9 +280,14 @@
           <input id="paramMaxTokens" type="number" min="64" max="32768" step="64" class="input mono-input" value="2048" />
         </div>
         <div class="field">
-          <label for="paramContext" data-i18n="contextWindow">تعداد پیام‌های ارسالی</label>
+          <label for="paramContext" data-i18n="contextWindow">حافظه (تعداد پیام‌ها)</label>
           <input id="paramContext" type="number" min="2" max="100" step="2" class="input mono-input" value="20" />
         </div>
+      </div>
+
+      <div class="field">
+        <label for="paramSttModel" data-i18n="sttModelLabel">مدل تبدیل صدا به متن (STT)</label>
+        <input id="paramSttModel" type="text" class="input mono-input" dir="ltr" placeholder="whisper-1" />
       </div>
 
       <label class="checkbox-row">
@@ -215,19 +298,19 @@
       <hr class="sep" />
 
       <div class="export-block">
-        <div class="section-label" data-i18n="exportSection">خروجی گفتگو و پشتیبان‌گیری</div>
+        <div class="section-label" data-i18n="exportSection">خروجی و پشتیبان‌گیری</div>
         <div class="btn-grid">
-          <button id="btnExportMd" type="button" class="btn btn-surface btn-sm" data-i18n="exportChatMd">دانلود (.md)</button>
-          <button id="btnExportChatJson" type="button" class="btn btn-surface btn-sm" data-i18n="exportChatJson">دانلود (.json)</button>
+          <button id="btnExportMd" type="button" class="btn btn-surface btn-sm" data-i18n="exportChatMd">خروجی (.md)</button>
+          <button id="btnExportChatJson" type="button" class="btn btn-surface btn-sm" data-i18n="exportChatJson">خروجی (.json)</button>
         </div>
 
         <label class="checkbox-row">
           <input id="chkExcludeKeys" type="checkbox" checked />
-          <span data-i18n="excludeKeysExport">حذف کلیدهای API هنگام خروجی (توصیه‌شده)</span>
+          <span data-i18n="excludeKeysExport">حذف کلیدهای API هنگام خروجی</span>
         </label>
 
         <div class="btn-grid">
-          <button id="btnExportWorkspace" type="button" class="btn btn-surface btn-sm" data-i18n="exportWorkspace">پشتیبان کامل</button>
+          <button id="btnExportWorkspace" type="button" class="btn btn-surface btn-sm" data-i18n="exportWorkspace">پشتیبان کامل (.json)</button>
           <button id="btnImportWorkspace" type="button" class="btn btn-surface btn-sm" data-i18n="importWorkspace">بازیابی پشتیبان</button>
           <input id="importFileInput" type="file" accept=".json,application/json" hidden />
         </div>
@@ -241,19 +324,21 @@
     <div id="providerModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="providerModalTitle">
       <div class="modal-head">
         <h2 id="providerModalTitle" data-i18n="providerModalTitle">اتصالات پروایدر و Base URL</h2>
-        <button id="btnCloseProviderModal" type="button" class="icon-btn" aria-label="Close">×</button>
+        <button id="btnCloseProviderModal" type="button" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
       <div class="modal-body">
         <div class="modal-profiles">
-          <div class="section-label" data-i18n="savedProfiles">پروفایل‌های ذخیره‌شده</div>
+          <div class="section-label" data-i18n="savedProfiles">اتصالات ذخیره‌شده</div>
           <div id="profileList" class="profile-list"></div>
-          <button id="btnAddProfile" type="button" class="btn btn-surface btn-sm btn-block">+ <span data-i18n="addProfile">افزودن اتصال</span></button>
+          <button id="btnAddProfile" type="button" class="btn btn-surface btn-sm btn-block">+ <span data-i18n="addProfile">اتصال جدید</span></button>
         </div>
 
         <form id="providerForm" class="modal-form" autocomplete="off">
           <div class="field">
-            <div class="section-label" data-i18n="quickPresets">انتخاب سریع پروایدر</div>
+            <div class="section-label" data-i18n="quickPresets">پروایدرهای آماده</div>
             <div id="presetChips" class="preset-chips"></div>
           </div>
 
@@ -281,7 +366,9 @@
             <label for="pfApiKey" data-i18n="apiKey">کلید API</label>
             <div class="input-with-btn">
               <input id="pfApiKey" type="password" class="input mono-input" dir="ltr" autocomplete="new-password" placeholder="sk-..." />
-              <button id="btnToggleKeyVis" type="button" class="btn btn-surface btn-sm" data-i18n-title="showHideKey">👁</button>
+              <button id="btnToggleKeyVis" type="button" class="btn btn-surface btn-sm" data-i18n-title="showHideKey" aria-label="Show or hide key">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
             </div>
             <small class="hint" data-i18n="apiKeyOptional"></small>
           </div>
@@ -295,7 +382,7 @@
               </select>
             </div>
             <div class="field">
-              <label for="pfModel" data-i18n="modelId">شناسه مدل (Model ID)</label>
+              <label for="pfModel" data-i18n="modelId">شناسه مدل پیش‌فرض</label>
               <input id="pfModel" type="text" class="input mono-input" dir="ltr" list="modelDatalist" data-i18n-placeholder="modelPlaceholder" placeholder="gpt-4o-mini" required />
               <datalist id="modelDatalist"></datalist>
             </div>
@@ -303,7 +390,7 @@
 
           <div class="field">
             <div class="model-tools-row">
-              <button id="btnFetchModels" type="button" class="btn btn-surface btn-sm" data-i18n="fetchModels">دریافت لیست مدل‌ها (/models)</button>
+              <button id="btnFetchModels" type="button" class="btn btn-surface btn-sm" data-i18n="fetchModels">دریافت مدل‌ها (/models)</button>
               <button id="btnTestConn" type="button" class="btn btn-surface btn-sm" data-i18n="testConnection">تست اتصال</button>
             </div>
             <div id="providerStatus" class="inline-status" hidden></div>
@@ -321,8 +408,8 @@
 
           <div class="modal-actions">
             <div class="modal-actions-start">
-              <button id="btnDupProfile" type="button" class="btn btn-ghost btn-sm" data-i18n="duplicateProfile">کپی پروفایل</button>
-              <button id="btnDelProfile" type="button" class="btn btn-danger-ghost btn-sm" data-i18n="deleteProfile">حذف پروفایل</button>
+              <button id="btnDupProfile" type="button" class="btn btn-ghost btn-sm" data-i18n="duplicateProfile">کپی</button>
+              <button id="btnDelProfile" type="button" class="btn btn-danger-ghost btn-sm" data-i18n="deleteProfile">حذف</button>
             </div>
             <div class="modal-actions-end">
               <button id="btnCancelProvider" type="button" class="btn btn-surface btn-sm" data-i18n="cancel">انصراف</button>

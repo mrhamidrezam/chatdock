@@ -45,6 +45,11 @@ def check_manifest_json() -> None:
 
 def check_html_and_js_references() -> None:
     html = (ROOT / "index.html").read_text(encoding="utf-8")
+    assert 'data-theme="light"' in html, "Expected default theme to be light"
+    assert "@fontsource-variable/estedad" in html, "Expected Estedad Variable font stylesheet"
+    for mode_id in ("modeSwitcher", "optsImage", "optsVideo", "optsAudio", "btnMic"):
+        assert f'id="{mode_id}"' in html, f"Missing v2 multimodal element: {mode_id}"
+
     local_refs = re.findall(r'(?:href|src)="(\./[^"]+)"', html)
     assert local_refs, "No local asset references found in index.html"
     for ref in local_refs:

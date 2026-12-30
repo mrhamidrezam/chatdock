@@ -1,13 +1,13 @@
 {
   "name": "ChatDock",
   "short_name": "ChatDock",
-  "description": "Private, local-first BYOK AI workbench in the browser supporting AvalAI, OpenAI, Gemini, Claude, OpenRouter, Groq, DeepSeek, Ollama, LM Studio, and any custom Base URL.",
+  "description": "Private, local-first BYOK AI studio in the browser for chat, image generation, video generation, TTS, and STT across AvalAI, OpenAI, Gemini, Claude, OpenRouter, Ollama, and any custom Base URL.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#090c10",
-  "theme_color": "#090c10",
+  "background_color": "#FAF9F6",
+  "theme_color": "#FAF9F6",
   "icons": [
     {
       "src": "./icon.svg",

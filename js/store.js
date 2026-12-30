@@ -1,6 +1,7 @@
 import { getProviderPreset } from './providers.js';
 
-const STATE_KEY = 'chatdock_state_v1';
+const STATE_KEY = 'chatdock_state_v2';
+const LEGACY_STATE_KEY = 'chatdock_state_v1';
 const SESSION_KEYS_KEY = 'chatdock_session_keys_v1';
 
 function uid(prefix = 'id') {
@@ -35,6 +36,10 @@ export function createDefaultProfile(providerId = 'avalai') {
     apiKey: '',
     model: preset.defaultModels[0] || '',
     models: [...preset.defaultModels],
+    imageModel: preset.imageModels?.[0] || '',
+    videoModel: preset.videoModels?.[0] || '',
+    ttsModel: preset.ttsModels?.[0] || '',
+    sttModel: preset.sttModel || 'whisper-1',
     customHeaders: '',
     keyStorage: 'local'
   };
@@ -43,12 +48,21 @@ export function createDefaultProfile(providerId = 'avalai') {
 export function createDefaultSettings() {
   return {
     lang: 'fa',
-    theme: 'dark',
+    theme: 'light',
+    mode: 'chat',
     temperature: 0.7,
     topP: 1.0,
     maxTokens: 2048,
     contextWindow: 20,
-    stream: true
+    stream: true,
+    imageSize: '1024x1024',
+    imageCount: 1,
+    imageQuality: 'auto',
+    videoSize: '1280x720',
+    videoSeconds: 4,
+    ttsVoice: 'alloy',
+    ttsSpeed: 1.0,
+    sttModel: 'whisper-1'
   };
 }
 
@@ -72,7 +86,7 @@ function buildInitialState() {
   const ollama = createDefaultProfile('ollama');
   const chat = createChat({ profileId: avalai.id, model: avalai.model });
   return {
-    version: 1,
+    version: 2,
     activeProfileId: avalai.id,
     activeChatId: chat.id,
     profiles: [avalai, ollama],
@@ -83,9 +97,18 @@ function buildInitialState() {
 
 export function loadState() {
   let parsed = null;
+  let migratedFromV1 = false;
   try {
-    const raw = localStorage.getItem(STATE_KEY);
-    if (raw) parsed = JSON.parse(raw);
+    const rawV2 = localStorage.getItem(STATE_KEY);
+    if (rawV2) {
+      parsed = JSON.parse(rawV2);
+    } else {
+      const rawV1 = localStorage.getItem(LEGACY_STATE_KEY);
+      if (rawV1) {
+        parsed = JSON.parse(rawV1);
+        migratedFromV1 = true;
+      }
+    }
   } catch {
     parsed = null;
   }
@@ -98,10 +121,15 @@ export function loadState() {
 
   const sessionKeys = readSessionKeys();
   const profiles = parsed.profiles.map((p) => {
+    const defaults = createDefaultProfile(p.providerId || 'custom');
     const keyStorage = p.keyStorage === 'session' ? 'session' : 'local';
     return {
-      ...createDefaultProfile(p.providerId || 'custom'),
+      ...defaults,
       ...p,
+      imageModel: p.imageModel || defaults.imageModel,
+      videoModel: p.videoModel || defaults.videoModel,
+      ttsModel: p.ttsModel || defaults.ttsModel,
+      sttModel: p.sttModel || defaults.sttModel,
       keyStorage,
       apiKey: keyStorage === 'session' ? (sessionKeys[p.id] || '') : (p.apiKey || '')
     };
@@ -119,14 +147,51 @@ export function loadState() {
     ? parsed.activeChatId
     : chats[0].id;
 
-  return {
-    version: 1,
+  const mergedSettings = {
+    ...createDefaultSettings(),
+    ...(parsed.settings || {}),
+    ...(migratedFromV1 ? { theme: 'light' } : {})
+  };
+
+  const state = {
+    version: 2,
     activeProfileId,
     activeChatId,
     profiles,
     chats,
-    settings: { ...createDefaultSettings(), ...(parsed.settings || {}) }
+    settings: mergedSettings
   };
+
+  if (migratedFromV1) saveState(state);
+  return state;
+}
+
+function sanitizeMessagesForStorage(chats, stripLargeDataUrls = false) {
+  return chats.map((chat) => ({
+    ...chat,
+    messages: (chat.messages || []).map((msg) => {
+      const media = Array.isArray(msg.media)
+        ? msg.media.map((m) => {
+            if (!m) return m;
+            const url = String(m.url || '');
+            if (url.startsWith('blob:')) return { ...m, url: '' };
+            if (stripLargeDataUrls && url.startsWith('data:') && url.length > 200_000) {
+              return { ...m, url: '' };
+            }
+            return { ...m };
+          })
+        : [];
+      const attachments = Array.isArray(msg.attachments)
+        ? msg.attachments.map((a) => {
+            if (stripLargeDataUrls && a?.dataUrl && a.dataUrl.length > 200_000) {
+              return { ...a, dataUrl: '' };
+            }
+            return { ...a };
+          })
+        : [];
+      return { ...msg, media, attachments };
+    })
+  }));
 }
 
 export function saveState(state) {
@@ -141,18 +206,26 @@ export function saveState(state) {
 
   writeSessionKeys(sessionKeys);
 
-  try {
+  const writePayload = (stripLarge) => {
     const payload = {
-      version: 1,
+      version: 2,
       activeProfileId: state.activeProfileId,
       activeChatId: state.activeChatId,
       profiles: persistedProfiles,
-      chats: state.chats,
+      chats: sanitizeMessagesForStorage(state.chats, stripLarge),
       settings: state.settings
     };
     localStorage.setItem(STATE_KEY, JSON.stringify(payload));
+  };
+
+  try {
+    writePayload(false);
   } catch {
-    // ignore quota errors
+    try {
+      writePayload(true);
+    } catch {
+      // ignore unrecoverable storage quota errors
+    }
   }
 }
 
@@ -168,9 +241,11 @@ export function makeMessage(role, content, extra = {}) {
   return {
     id: uid('msg'),
     role,
+    mode: extra.mode || 'chat',
     content: String(content || ''),
     thinking: extra.thinking || '',
     attachments: Array.isArray(extra.attachments) ? extra.attachments : [],
+    media: Array.isArray(extra.media) ? extra.media : [],
     createdAt: Date.now(),
     model: extra.model || '',
     usage: extra.usage || null,
@@ -199,8 +274,12 @@ export function exportChatMarkdown(chat) {
     if (msg.thinking) {
       lines.push('<details><summary>Reasoning</summary>', '', msg.thinking, '', '</details>', '');
     }
-    lines.push(msg.content || '', '');
-    if (msg.meta) lines.push(`_${msg.meta}_`, '');
+    if (msg.content) lines.push(msg.content, '');
+    for (const m of msg.media || []) {
+      if (m.kind === 'image' && m.url) lines.push(`![generated](${m.url})`, '');
+      if (m.kind === 'video' && m.url) lines.push(`[Video MP4](${m.url})`, '');
+      if (m.kind === 'audio' && m.url) lines.push(`[Audio MP3](${m.url})`, '');
+    }
   }
   return lines.join('\n');
 }
@@ -214,12 +293,12 @@ export function exportWorkspace(state, includeKeys = false) {
     {
       app: 'ChatDock',
       exportedAt: new Date().toISOString(),
-      version: 1,
+      version: 2,
       keysIncluded: Boolean(includeKeys),
       activeProfileId: state.activeProfileId,
       activeChatId: state.activeChatId,
       profiles,
-      chats: state.chats,
+      chats: sanitizeMessagesForStorage(state.chats, false),
       settings: state.settings
     },
     null,

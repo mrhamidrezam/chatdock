@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chatdock-shell-v1';
+const CACHE_NAME = 'chatdock-shell-v2';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -29,7 +29,6 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  // Never intercept non-GET or cross-origin API requests.
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;

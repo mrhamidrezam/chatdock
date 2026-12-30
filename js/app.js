@@ -1,9 +1,22 @@
-import { fetchModels, streamChat, testConnection } from './api.js';
+import {
+  createVideoJob,
+  fetchModels,
+  generateImages,
+  generateSpeech,
+  pollVideoJob,
+  streamChat,
+  testConnection,
+  transcribeAudio
+} from './api.js';
 import { applyDocumentDirection, getLang, setLang, t } from './i18n.js';
 import { escapeHtml, renderMarkdown, splitThinking } from './markdown.js';
 import {
+  IMAGE_SIZES,
   PROVIDERS,
   SYSTEM_PROMPT_PRESETS,
+  TTS_VOICES,
+  VIDEO_SECONDS,
+  VIDEO_SIZES,
   getProviderPreset,
   isLocalUrl,
   normalizeBaseUrl
@@ -27,15 +40,22 @@ const TEXT_EXTENSIONS = new Set([
   '.php', '.html', '.css', '.sql', '.yaml', '.yml', '.toml', '.xml', '.log', '.sh', '.ps1'
 ]);
 
+const SVG_PIN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const SVG_EDIT = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+const SVG_CLOSE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const SVG_FILE = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
 const state = loadState();
 let pendingAttachments = [];
 let editingMessageId = null;
 let editingDraftProfileId = null;
 let draftFetchedModels = [];
 let abortController = null;
-let isStreaming = false;
+let isBusy = false;
 let streamRenderQueued = false;
 let streamingAssistantMsgId = null;
+let mediaRecorder = null;
+let recordedChunks = [];
 
 const el = (id) => document.getElementById(id);
 
@@ -47,18 +67,72 @@ function isProfileReady(profile) {
 }
 
 function showError(msg) {
-  const toast = el('errorToast');
   el('errorToastText').textContent = msg;
-  toast.hidden = false;
+  el('errorToast').hidden = false;
 }
 
 function hideError() {
   el('errorToast').hidden = true;
 }
 
+function populateStaticSelects() {
+  el('optImageSize').innerHTML = IMAGE_SIZES.map((s) => `<option value="${s}">${s}</option>`).join('');
+  el('optVideoSize').innerHTML = VIDEO_SIZES.map((s) => `<option value="${s}">${s}</option>`).join('');
+  el('optVideoSeconds').innerHTML = VIDEO_SECONDS.map((n) => `<option value="${n}">${n} ${escapeHtml(t('secondsUnit'))}</option>`).join('');
+  el('optTtsVoice').innerHTML = TTS_VOICES.map((v) => `<option value="${v}">${v}</option>`).join('');
+}
+
+function syncModeUi() {
+  const mode = state.settings.mode || 'chat';
+  const profile = getActiveProfile(state);
+  const preset = getProviderPreset(profile?.providerId);
+
+  document.querySelectorAll('.mode-tab').forEach((btn) => {
+    const active = btn.dataset.mode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  const placeholders = {
+    chat: 'placeholderChat',
+    image: 'placeholderImage',
+    video: 'placeholderVideo',
+    audio: 'placeholderAudio'
+  };
+  el('composerInput').setAttribute('placeholder', t(placeholders[mode] || 'placeholderChat'));
+  el('btnSend').textContent = mode === 'chat' ? t('send') : t('generate');
+
+  el('modeOptionsBar').hidden = mode === 'chat';
+  el('optsImage').hidden = mode !== 'image';
+  el('optsVideo').hidden = mode !== 'video';
+  el('optsAudio').hidden = mode !== 'audio';
+
+  el('imageModelList').innerHTML = (preset.imageModels || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('');
+  el('videoModelList').innerHTML = (preset.videoModels || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('');
+  el('ttsModelList').innerHTML = (preset.ttsModels || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('');
+
+  el('optImageModel').value = profile?.imageModel || preset.imageModels?.[0] || 'gpt-image-1';
+  el('optVideoModel').value = profile?.videoModel || preset.videoModels?.[0] || 'sora-2';
+  el('optTtsModel').value = profile?.ttsModel || preset.ttsModels?.[0] || 'gpt-4o-mini-tts';
+
+  el('optImageSize').value = state.settings.imageSize || '1024x1024';
+  el('optImageCount').value = String(state.settings.imageCount || 1);
+  el('optImageQuality').value = state.settings.imageQuality || 'auto';
+  el('optVideoSize').value = state.settings.videoSize || '1280x720';
+  el('optVideoSeconds').value = String(state.settings.videoSeconds || 4);
+  el('optTtsVoice').value = state.settings.ttsVoice || 'alloy';
+  el('optTtsSpeed').value = String(state.settings.ttsSpeed || 1);
+}
+
 function applyStaticI18n() {
   applyDocumentDirection(getLang());
-  document.documentElement.dataset.theme = state.settings.theme === 'light' ? 'light' : 'dark';
+  const isDark = state.settings.theme === 'dark';
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  el('themeIconMoon').hidden = isDark;
+  el('themeIconSun').hidden = !isDark;
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#121210' : '#FAF9F6');
 
   document.querySelectorAll('[data-i18n]').forEach((node) => {
     const key = node.getAttribute('data-i18n');
@@ -75,7 +149,9 @@ function applyStaticI18n() {
 
   el('btnLang').textContent = getLang() === 'fa' ? 'EN' : 'FA';
   el('dropHintText').textContent = t('dropHint');
+  populateStaticSelects();
   populateSystemPresets();
+  syncModeUi();
 }
 
 function populateSystemPresets() {
@@ -109,7 +185,7 @@ function renderTopbarAndWelcome() {
 
   el('topbarProviderName').textContent = profile?.name || 'Provider';
   el('topbarModelName').textContent = activeModel;
-  el('composerModelTag').textContent = `${profile?.name || 'Provider'} · ${activeModel}`;
+  el('composerModelTag').textContent = profile?.name || 'Provider';
 
   const dotCls = ready ? 'dot-status ready' : 'dot-status warn';
   el('topbarStatusDot').className = dotCls;
@@ -125,7 +201,6 @@ function renderTopbarAndWelcome() {
   } else {
     keyBadge.textContent = t('missingKeyNotice');
   }
-
   el('missingKeyBanner').hidden = ready;
 }
 
@@ -161,9 +236,9 @@ function renderSidebar() {
           `<div class="chat-item${isActive ? ' active' : ''}" role="listitem" data-chat-id="${escapeHtml(c.id)}">` +
             `<span class="chat-item-title" dir="auto">${title}</span>` +
             `<span class="chat-item-actions">` +
-              `<button type="button" class="tiny-btn" data-chat-act="pin" title="${escapeHtml(c.pinned ? t('unpin') : t('pin'))}">${c.pinned ? '★' : '☆'}</button>` +
-              `<button type="button" class="tiny-btn" data-chat-act="rename" title="${escapeHtml(t('rename'))}">✎</button>` +
-              `<button type="button" class="tiny-btn danger" data-chat-act="delete" title="${escapeHtml(t('delete'))}">×</button>` +
+              `<button type="button" class="tiny-btn" data-chat-act="pin" title="${escapeHtml(c.pinned ? t('unpin') : t('pin'))}">${SVG_PIN}</button>` +
+              `<button type="button" class="tiny-btn" data-chat-act="rename" title="${escapeHtml(t('rename'))}">${SVG_EDIT}</button>` +
+              `<button type="button" class="tiny-btn danger" data-chat-act="delete" title="${escapeHtml(t('delete'))}">${SVG_CLOSE}</button>` +
             `</span>` +
           `</div>`
         );
@@ -186,10 +261,86 @@ function buildMetaLine(msg) {
       parts.push(`${Math.round(outTok / sec)} ${t('tokPerSec')}`);
     }
   }
-  if (msg.usage?.total_tokens) {
-    parts.push(`${msg.usage.total_tokens} ${t('tokensUnit')}`);
-  }
+  if (msg.usage?.total_tokens) parts.push(`${msg.usage.total_tokens} ${t('tokensUnit')}`);
   return parts.join(' • ');
+}
+
+function renderMediaItems(msg) {
+  const items = Array.isArray(msg.media) ? msg.media : [];
+  if (!items.length) return '';
+
+  const imgItems = items.filter((m) => m.kind === 'image' && m.url);
+  const vidItems = items.filter((m) => m.kind === 'video');
+  const audItems = items.filter((m) => m.kind === 'audio' && m.url);
+  let html = '';
+
+  if (imgItems.length) {
+    html += `<div class="media-gallery">` +
+      imgItems
+        .map(
+          (img, idx) =>
+            `<figure class="media-card">` +
+              `<img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.revisedPrompt || 'Generated image')}" loading="lazy" />` +
+              (img.revisedPrompt ? `<figcaption class="media-revised" dir="auto">${escapeHtml(img.revisedPrompt)}</figcaption>` : '') +
+              `<div class="media-card-foot">` +
+                `<span>#${idx + 1}</span>` +
+                `<div class="media-card-actions">` +
+                  `<a class="btn btn-surface btn-xs" href="${escapeHtml(img.url)}" target="_blank" rel="noopener">${escapeHtml(t('openImage'))}</a>` +
+                  `<a class="btn btn-primary btn-xs" href="${escapeHtml(img.url)}" download="chatdock-image-${idx + 1}.png">${escapeHtml(t('downloadImage'))}</a>` +
+                `</div>` +
+              `</div>` +
+            `</figure>`
+        )
+        .join('') +
+      `</div>`;
+  }
+
+  for (const vid of vidItems) {
+    if (vid.url) {
+      html +=
+        `<div class="media-card" style="margin-top:8px">` +
+          `<video src="${escapeHtml(vid.url)}" controls playsinline preload="metadata"></video>` +
+          `<div class="media-card-foot">` +
+            `<span>${escapeHtml(t('videoCompleted'))}</span>` +
+            `<a class="btn btn-primary btn-xs" href="${escapeHtml(vid.url)}" download="chatdock-video.mp4">${escapeHtml(t('downloadVideo'))}</a>` +
+          `</div>` +
+        `</div>`;
+    } else if (vid.jobId) {
+      const pct = Math.max(5, Math.min(100, Number(vid.progress) || (vid.status === 'queued' ? 12 : 40)));
+      const label = vid.status === 'queued' ? t('videoQueued') : t('videoProcessing');
+      html +=
+        `<div class="video-job-box" style="margin-top:8px">` +
+          `<div class="video-job-top">` +
+            `<span class="media-pending"><span class="spinner"></span>${escapeHtml(label)}${vid.progress ? ` (${vid.progress}%)` : ''}</span>` +
+            `<button type="button" class="btn btn-surface btn-xs" data-video-poll="${escapeHtml(vid.jobId)}" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('checkVideoStatus'))}</button>` +
+          `</div>` +
+          `<div class="video-progress-track"><div class="video-progress-bar" style="width:${pct}%"></div></div>` +
+          `<small class="hint">${escapeHtml(t('videoPollingHint'))} <code dir="ltr">${escapeHtml(vid.jobId)}</code></small>` +
+        `</div>`;
+    }
+  }
+
+  for (const aud of audItems) {
+    html +=
+      `<div class="media-card" style="margin-top:8px">` +
+        `<div class="media-audio-wrap">` +
+          `<audio src="${escapeHtml(aud.url)}" controls preload="metadata"></audio>` +
+        `</div>` +
+        `<div class="media-card-foot">` +
+          `<span>${escapeHtml(t('modeAudio'))}</span>` +
+          `<a class="btn btn-primary btn-xs" href="${escapeHtml(aud.url)}" download="chatdock-speech.mp3">${escapeHtml(t('downloadAudio'))}</a>` +
+        `</div>` +
+      `</div>`;
+  }
+
+  return html;
+}
+
+function modeBadgeLabel(mode) {
+  if (mode === 'image') return t('modeImage');
+  if (mode === 'video') return t('modeVideo');
+  if (mode === 'audio') return t('modeAudio');
+  return '';
 }
 
 function renderMessages({ scrollBottom = false } = {}) {
@@ -214,8 +365,9 @@ function renderMessages({ scrollBottom = false } = {}) {
   list.innerHTML = messages
     .map((msg, idx) => {
       const isUser = msg.role === 'user';
-      const isLive = isStreaming && msg.id === streamingAssistantMsgId;
+      const isLive = isBusy && msg.id === streamingAssistantMsgId;
       const roleLabel = isUser ? t('you') : t('assistant');
+      const modeTag = msg.mode && msg.mode !== 'chat' ? `<span class="msg-mode-tag">${escapeHtml(modeBadgeLabel(msg.mode))}</span>` : '';
 
       let bodyHtml = '';
       if (editingMessageId === msg.id) {
@@ -236,7 +388,7 @@ function renderMessages({ scrollBottom = false } = {}) {
               .map((a) =>
                 a.kind === 'image' && a.dataUrl
                   ? `<img class="msg-img-thumb" src="${escapeHtml(a.dataUrl)}" alt="${escapeHtml(a.name)}" />`
-                  : `<span class="file-chip">📄 ${escapeHtml(a.name)}</span>`
+                  : `<span class="file-chip">${SVG_FILE}${escapeHtml(a.name)}</span>`
               )
               .join('') +
             `</div>`;
@@ -258,26 +410,40 @@ function renderMessages({ scrollBottom = false } = {}) {
           if (msg.error) {
             bodyHtml += `<div class="msg-content" dir="auto"><strong>${escapeHtml(t('errorPrefix'))}:</strong> ${escapeHtml(msg.error)}</div>`;
           } else {
-            const rendered = renderMarkdown(split.content, t('copy'));
-            bodyHtml += `<div class="msg-content">${rendered}${isLive ? '<span class="stream-cursor"></span>' : ''}</div>`;
+            if (split.content) {
+              bodyHtml += `<div class="msg-content">${renderMarkdown(split.content, t('copy'))}${isLive && msg.mode === 'chat' ? '<span class="stream-cursor"></span>' : ''}</div>`;
+            } else if (isLive && msg.mode === 'chat') {
+              bodyHtml += `<div class="msg-content"><span class="stream-cursor"></span></div>`;
+            } else if (isLive && msg.mode === 'image') {
+              bodyHtml += `<div class="media-pending"><span class="spinner"></span>${escapeHtml(t('generatingImage'))}</div>`;
+            } else if (isLive && msg.mode === 'audio') {
+              bodyHtml += `<div class="media-pending"><span class="spinner"></span>${escapeHtml(t('generatingAudio'))}</div>`;
+            } else if (isLive && msg.mode === 'video' && !msg.media?.length) {
+              bodyHtml += `<div class="media-pending"><span class="spinner"></span>${escapeHtml(t('videoQueued'))}</div>`;
+            }
+            bodyHtml += renderMediaItems(msg);
           }
         }
       }
 
       const metaLine = !isUser ? buildMetaLine(msg) : '';
+      const canRegen = !isUser && (!msg.mode || msg.mode === 'chat');
       const actions =
         `<div class="msg-actions">` +
           `<button type="button" class="act-btn" data-msg-act="copy" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('copy'))}</button>` +
-          (isUser
+          (isUser && (!msg.mode || msg.mode === 'chat')
             ? `<button type="button" class="act-btn" data-msg-act="edit" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('edit'))}</button>`
-            : `<button type="button" class="act-btn" data-msg-act="regen" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('regenerate'))}</button>`) +
+            : '') +
+          (canRegen
+            ? `<button type="button" class="act-btn" data-msg-act="regen" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('regenerate'))}</button>`
+            : '') +
           `<button type="button" class="act-btn" data-msg-act="fork" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('forkChat'))}</button>` +
           `<button type="button" class="act-btn danger" data-msg-act="delete" data-msg-id="${escapeHtml(msg.id)}">${escapeHtml(t('delete'))}</button>` +
         `</div>`;
 
       return (
         `<article class="msg-row ${isUser ? 'user' : 'assistant'}" data-msg-index="${idx}">` +
-          `<div class="msg-head"><span class="msg-role">${escapeHtml(roleLabel)}</span></div>` +
+          `<div class="msg-head"><span class="msg-role">${escapeHtml(roleLabel)}</span>${modeTag}</div>` +
           `<div class="msg-bubble${msg.error ? ' error' : ''}">${bodyHtml}</div>` +
           `<div class="msg-footer">${metaLine ? `<span class="msg-meta">${escapeHtml(metaLine)}</span>` : ''}${isLive ? '' : actions}</div>` +
         `</article>`
@@ -285,9 +451,7 @@ function renderMessages({ scrollBottom = false } = {}) {
     })
     .join('');
 
-  if (scrollBottom || nearBottom) {
-    viewport.scrollTop = viewport.scrollHeight;
-  }
+  if (scrollBottom || nearBottom) viewport.scrollTop = viewport.scrollHeight;
 }
 
 function renderAttachments() {
@@ -302,9 +466,9 @@ function renderAttachments() {
     .map(
       (a, idx) =>
         `<span class="att-pill">` +
-          (a.kind === 'image' ? `<img src="${escapeHtml(a.dataUrl)}" alt="" />` : '📄') +
+          (a.kind === 'image' ? `<img src="${escapeHtml(a.dataUrl)}" alt="" />` : SVG_FILE) +
           `<span>${escapeHtml(a.name)}</span>` +
-          `<button type="button" class="att-remove" data-att-remove="${idx}" aria-label="${escapeHtml(t('attachmentRemoved'))}">×</button>` +
+          `<button type="button" class="att-remove" data-att-remove="${idx}" aria-label="${escapeHtml(t('attachmentRemoved'))}">${SVG_CLOSE}</button>` +
         `</span>`
     )
     .join('');
@@ -321,11 +485,10 @@ function renderQuickSwitchMenu() {
       const ready = isProfileReady(p);
       const isActive = p.id === activeProfile?.id;
       const dot = ready ? 'dot-status ready' : 'dot-status warn';
-      const label = p.model || currentModel || '—';
       return (
         `<button type="button" class="popover-item${isActive ? ' active' : ''}" data-quick-profile="${escapeHtml(p.id)}">` +
           `<div class="popover-item-top"><span>${escapeHtml(p.name)}</span><span class="${dot}"></span></div>` +
-          `<div class="popover-item-sub">${escapeHtml(label)} · ${escapeHtml(p.baseUrl || '')}</div>` +
+          `<div class="popover-item-sub">${escapeHtml(p.model || currentModel || '—')} · ${escapeHtml(p.baseUrl || '')}</div>` +
         `</button>`
       );
     })
@@ -334,6 +497,7 @@ function renderQuickSwitchMenu() {
 
 function syncDrawerFields() {
   const chat = getActiveChat(state);
+  const profile = getActiveProfile(state);
   el('systemPromptInput').value = chat?.systemPrompt || '';
   el('paramTemp').value = String(state.settings.temperature);
   el('paramTempVal').textContent = Number(state.settings.temperature).toFixed(2);
@@ -341,6 +505,7 @@ function syncDrawerFields() {
   el('paramTopPVal').textContent = Number(state.settings.topP).toFixed(2);
   el('paramMaxTokens').value = String(state.settings.maxTokens);
   el('paramContext').value = String(state.settings.contextWindow);
+  el('paramSttModel').value = profile?.sttModel || state.settings.sttModel || 'whisper-1';
   el('paramStream').checked = state.settings.stream !== false;
   populateSystemPresets();
 }
@@ -351,17 +516,17 @@ function renderAll({ scrollBottom = false } = {}) {
   renderMessages({ scrollBottom });
   renderAttachments();
   syncDrawerFields();
+  syncModeUi();
 }
 
-/* Composer & Streaming */
 function autoGrowComposer() {
   const input = el('composerInput');
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
 }
 
-function setStreamingUi(active) {
-  isStreaming = active;
+function setBusyUi(active) {
+  isBusy = active;
   el('btnSend').hidden = active;
   el('btnStop').hidden = !active;
   el('composerInput').disabled = active;
@@ -376,18 +541,18 @@ function scheduleStreamRender() {
   });
 }
 
-async function runGeneration(chat, assistantMsg) {
+async function runChatGeneration(chat, assistantMsg) {
   const profile = getActiveProfile(state);
   if (!profile) return;
 
   hideError();
-  setStreamingUi(true);
+  setBusyUi(true);
   streamingAssistantMsgId = assistantMsg.id;
   abortController = new AbortController();
 
   const contextLimit = Math.max(2, Number(state.settings.contextWindow) || 20);
   const priorMessages = chat.messages
-    .filter((m) => m.id !== assistantMsg.id && !m.error)
+    .filter((m) => m.id !== assistantMsg.id && !m.error && (!m.mode || m.mode === 'chat'))
     .slice(-contextLimit);
 
   const targetModel = (chat.model || profile.model || '').trim();
@@ -418,10 +583,11 @@ async function runGeneration(chat, assistantMsg) {
     assistantMsg.latencyMs = res.latencyMs;
     assistantMsg.ttftMs = res.ttftMs;
     assistantMsg.model = res.model || targetModel;
+    if (res.generatedImages?.length) {
+      assistantMsg.media = res.generatedImages.map((url) => ({ kind: 'image', url }));
+    }
   } catch (err) {
-    if (err?.name === 'AbortError') {
-      // Keep partial streamed output
-    } else {
+    if (err?.name !== 'AbortError') {
       const msgText = err?.message || String(err);
       assistantMsg.error = msgText;
       showError(msgText);
@@ -429,7 +595,168 @@ async function runGeneration(chat, assistantMsg) {
   } finally {
     abortController = null;
     streamingAssistantMsgId = null;
-    setStreamingUi(false);
+    setBusyUi(false);
+    chat.updatedAt = Date.now();
+    saveState(state);
+    renderSidebar();
+    renderMessages({ scrollBottom: true });
+    el('composerInput').focus();
+  }
+}
+
+async function runImageGeneration(chat, assistantMsg, prompt, refImage) {
+  const profile = getActiveProfile(state);
+  const model = el('optImageModel').value.trim() || profile.imageModel || 'gpt-image-1';
+  profile.imageModel = model;
+
+  hideError();
+  setBusyUi(true);
+  streamingAssistantMsgId = assistantMsg.id;
+  abortController = new AbortController();
+  assistantMsg.model = model;
+  renderMessages({ scrollBottom: true });
+
+  try {
+    const res = await generateImages({
+      profile,
+      model,
+      prompt,
+      size: el('optImageSize').value,
+      n: Number(el('optImageCount').value) || 1,
+      quality: el('optImageQuality').value,
+      referenceImage: refImage,
+      signal: abortController.signal
+    });
+    assistantMsg.media = res.images.map((img) => ({
+      kind: 'image',
+      url: img.url,
+      revisedPrompt: img.revisedPrompt || ''
+    }));
+    assistantMsg.latencyMs = res.latencyMs;
+    assistantMsg.model = res.model;
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      assistantMsg.error = err?.message || String(err);
+      showError(assistantMsg.error);
+    }
+  } finally {
+    abortController = null;
+    streamingAssistantMsgId = null;
+    setBusyUi(false);
+    chat.updatedAt = Date.now();
+    saveState(state);
+    renderSidebar();
+    renderMessages({ scrollBottom: true });
+    el('composerInput').focus();
+  }
+}
+
+async function runVideoPolling(chat, assistantMsg, jobId) {
+  const profile = getActiveProfile(state);
+  setBusyUi(true);
+  streamingAssistantMsgId = assistantMsg.id;
+  abortController = new AbortController();
+
+  try {
+    const done = await pollVideoJob({
+      profile,
+      jobId,
+      signal: abortController.signal,
+      onStatus: ({ status, progress }) => {
+        assistantMsg.media = [{ kind: 'video', jobId, status, progress, url: '' }];
+        scheduleStreamRender();
+      }
+    });
+    assistantMsg.media = [{ kind: 'video', jobId, status: 'completed', progress: 100, url: done.videoUrl }];
+    assistantMsg.latencyMs = done.latencyMs;
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      assistantMsg.error = err?.message || String(err);
+      showError(assistantMsg.error);
+    }
+  } finally {
+    abortController = null;
+    streamingAssistantMsgId = null;
+    setBusyUi(false);
+    chat.updatedAt = Date.now();
+    saveState(state);
+    renderMessages({ scrollBottom: true });
+  }
+}
+
+async function runVideoGeneration(chat, assistantMsg, prompt, refImage) {
+  const profile = getActiveProfile(state);
+  const model = el('optVideoModel').value.trim() || profile.videoModel || 'sora-2';
+  profile.videoModel = model;
+
+  hideError();
+  setBusyUi(true);
+  streamingAssistantMsgId = assistantMsg.id;
+  abortController = new AbortController();
+  assistantMsg.model = model;
+  renderMessages({ scrollBottom: true });
+
+  try {
+    const job = await createVideoJob({
+      profile,
+      model,
+      prompt,
+      size: el('optVideoSize').value,
+      seconds: Number(el('optVideoSeconds').value) || 4,
+      referenceImage: refImage,
+      signal: abortController.signal
+    });
+    assistantMsg.media = [{ kind: 'video', jobId: job.id, status: job.status, progress: job.progress, url: '' }];
+    saveState(state);
+    renderMessages({ scrollBottom: true });
+    await runVideoPolling(chat, assistantMsg, job.id);
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      assistantMsg.error = err?.message || String(err);
+      showError(assistantMsg.error);
+    }
+    abortController = null;
+    streamingAssistantMsgId = null;
+    setBusyUi(false);
+    chat.updatedAt = Date.now();
+    saveState(state);
+    renderMessages({ scrollBottom: true });
+  }
+}
+
+async function runAudioGeneration(chat, assistantMsg, text) {
+  const profile = getActiveProfile(state);
+  const model = el('optTtsModel').value.trim() || profile.ttsModel || 'gpt-4o-mini-tts';
+  profile.ttsModel = model;
+
+  hideError();
+  setBusyUi(true);
+  streamingAssistantMsgId = assistantMsg.id;
+  abortController = new AbortController();
+  assistantMsg.model = model;
+  renderMessages({ scrollBottom: true });
+
+  try {
+    const res = await generateSpeech({
+      profile,
+      model,
+      input: text,
+      voice: el('optTtsVoice').value,
+      speed: Number(el('optTtsSpeed').value) || 1.0,
+      signal: abortController.signal
+    });
+    assistantMsg.media = [{ kind: 'audio', url: res.audioUrl }];
+    assistantMsg.latencyMs = res.latencyMs;
+    assistantMsg.model = res.model;
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      assistantMsg.error = err?.message || String(err);
+      showError(assistantMsg.error);
+    }
+  } finally {
+    abortController = null;
+    streamingAssistantMsgId = null;
+    setBusyUi(false);
     chat.updatedAt = Date.now();
     saveState(state);
     renderSidebar();
@@ -439,7 +766,7 @@ async function runGeneration(chat, assistantMsg) {
 }
 
 async function handleSend() {
-  if (isStreaming) return;
+  if (isBusy) return;
   const input = el('composerInput');
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
@@ -454,6 +781,7 @@ async function handleSend() {
     return;
   }
 
+  const mode = state.settings.mode || 'chat';
   chat.profileId = profile.id;
   chat.model = chat.model || profile.model;
 
@@ -461,8 +789,10 @@ async function handleSend() {
     chat.title = text.replace(/\s+/g, ' ').slice(0, 48);
   }
 
-  const userMsg = makeMessage('user', text, { attachments: [...pendingAttachments] });
-  const assistantMsg = makeMessage('assistant', '', { model: chat.model });
+  const currentAttachments = [...pendingAttachments];
+  const refImage = currentAttachments.find((a) => a.kind === 'image' && a.dataUrl) || null;
+  const userMsg = makeMessage('user', text, { mode, attachments: currentAttachments });
+  const assistantMsg = makeMessage('assistant', '', { mode, model: chat.model });
 
   chat.messages.push(userMsg, assistantMsg);
   chat.updatedAt = Date.now();
@@ -474,7 +804,76 @@ async function handleSend() {
   saveState(state);
   renderSidebar();
 
-  await runGeneration(chat, assistantMsg);
+  if (mode === 'image') await runImageGeneration(chat, assistantMsg, text, refImage);
+  else if (mode === 'video') await runVideoGeneration(chat, assistantMsg, text, refImage);
+  else if (mode === 'audio') await runAudioGeneration(chat, assistantMsg, text);
+  else await runChatGeneration(chat, assistantMsg);
+}
+
+/* Microphone STT */
+async function toggleMicRecording() {
+  const btn = el('btnMic');
+  const statusEl = el('micStatusText');
+
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showError(t('micUnsupported'));
+    return;
+  }
+
+  const profile = getActiveProfile(state);
+  if (!isProfileReady(profile)) {
+    showError(t('errEmptyKey'));
+    openProviderModal(profile?.id);
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+    };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach((tr) => tr.stop());
+      btn.classList.remove('recording');
+      btn.setAttribute('title', t('micStart'));
+      statusEl.hidden = false;
+      statusEl.textContent = t('micTranscribing');
+      try {
+        const mime = mediaRecorder?.mimeType || 'audio/webm';
+        const blob = new Blob(recordedChunks, { type: mime });
+        const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
+        const sttModel = el('paramSttModel').value.trim() || profile.sttModel || 'whisper-1';
+        const res = await transcribeAudio({ profile, model: sttModel, audioBlob: blob, filename: `voice.${ext}` });
+        if (res.text) {
+          const inp = el('composerInput');
+          inp.value = `${inp.value ? `${inp.value.trim()} ` : ''}${res.text}`;
+          autoGrowComposer();
+          inp.focus();
+        }
+      } catch (err) {
+        showError(err?.message || String(err));
+      } finally {
+        statusEl.hidden = true;
+        statusEl.textContent = '';
+        mediaRecorder = null;
+        recordedChunks = [];
+      }
+    };
+    mediaRecorder.start();
+    btn.classList.add('recording');
+    btn.setAttribute('title', t('micStop'));
+    statusEl.hidden = false;
+    statusEl.textContent = t('micStop');
+  } catch (err) {
+    showError(err?.message || String(err));
+  }
 }
 
 /* Attachments */
@@ -549,8 +948,7 @@ function renderProfileList() {
 }
 
 function syncModelDatalist(models) {
-  const dl = el('modelDatalist');
-  dl.innerHTML = (models || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('');
+  el('modelDatalist').innerHTML = (models || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('');
 }
 
 function renderFetchedModelsList() {
@@ -594,9 +992,12 @@ function loadProfileIntoForm(profile) {
 }
 
 function readDraftFromForm() {
+  const existing = state.profiles.find((p) => p.id === editingDraftProfileId);
+  const providerId = el('providerForm').dataset.providerId || 'custom';
+  const preset = getProviderPreset(providerId);
   return {
     id: editingDraftProfileId,
-    providerId: el('providerForm').dataset.providerId || 'custom',
+    providerId,
     name: el('pfName').value.trim() || 'Custom Provider',
     protocol: el('pfProtocol').value === 'anthropic' ? 'anthropic' : 'openai',
     baseUrl: normalizeBaseUrl(el('pfBaseUrl').value),
@@ -604,6 +1005,10 @@ function readDraftFromForm() {
     keyStorage: el('pfKeyStorage').value === 'session' ? 'session' : 'local',
     model: el('pfModel').value.trim(),
     models: [...new Set([el('pfModel').value.trim(), ...draftFetchedModels].filter(Boolean))],
+    imageModel: existing?.imageModel || preset.imageModels?.[0] || '',
+    videoModel: existing?.videoModel || preset.videoModels?.[0] || '',
+    ttsModel: existing?.ttsModel || preset.ttsModels?.[0] || '',
+    sttModel: existing?.sttModel || preset.sttModel || 'whisper-1',
     customHeaders: el('pfHeaders').value.trim()
   };
 }
@@ -620,7 +1025,6 @@ function closeProviderModal() {
   setProviderStatus('');
 }
 
-/* Downloads */
 function downloadText(filename, content, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -662,9 +1066,7 @@ function createNewChat() {
   el('composerInput').focus();
 }
 
-/* Event Bindings */
 function bindEvents() {
-  // Sidebar & topbar
   el('btnMenu').addEventListener('click', () => {
     if (window.innerWidth <= 820) {
       const opening = !el('sidebar').classList.contains('mobile-open');
@@ -697,9 +1099,8 @@ function bindEvents() {
     if (actBtn) {
       ev.stopPropagation();
       const act = actBtn.dataset.chatAct;
-      if (act === 'pin') {
-        chat.pinned = !chat.pinned;
-      } else if (act === 'rename') {
+      if (act === 'pin') chat.pinned = !chat.pinned;
+      else if (act === 'rename') {
         const next = window.prompt(t('renamePrompt'), chat.title || t('defaultChatTitle'));
         if (next && next.trim()) chat.title = next.trim();
       } else if (act === 'delete') {
@@ -727,16 +1128,14 @@ function bindEvents() {
     el('sidebarBackdrop').hidden = true;
   });
 
-  // Quick switch popover
+  // Quick switch
   el('btnQuickSwitch').addEventListener('click', (ev) => {
     ev.stopPropagation();
     const menu = el('quickSwitchMenu');
     if (menu.hidden) {
       renderQuickSwitchMenu();
       menu.hidden = false;
-    } else {
-      menu.hidden = true;
-    }
+    } else menu.hidden = true;
   });
   el('quickSwitchList').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-quick-profile]');
@@ -752,6 +1151,7 @@ function bindEvents() {
     el('quickSwitchMenu').hidden = true;
     saveState(state);
     renderTopbarAndWelcome();
+    syncModeUi();
   });
   el('btnQuickManage').addEventListener('click', () => openProviderModal(state.activeProfileId));
   document.addEventListener('click', (ev) => {
@@ -760,7 +1160,7 @@ function bindEvents() {
 
   // Theme & Lang
   el('btnTheme').addEventListener('click', () => {
-    state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
+    state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
     saveState(state);
     applyStaticI18n();
   });
@@ -773,24 +1173,62 @@ function bindEvents() {
     renderAll();
   });
 
-  // Buttons opening modals/drawers
+  // Mode switcher & options
+  el('modeSwitcher').addEventListener('click', (ev) => {
+    const tab = ev.target.closest('.mode-tab');
+    if (!tab) return;
+    state.settings.mode = tab.dataset.mode;
+    saveState(state);
+    syncModeUi();
+  });
+  el('optImageModel').addEventListener('change', (ev) => {
+    getActiveProfile(state).imageModel = ev.target.value.trim();
+    saveState(state);
+  });
+  el('optImageSize').addEventListener('change', (ev) => {
+    state.settings.imageSize = ev.target.value;
+    saveState(state);
+  });
+  el('optImageCount').addEventListener('change', (ev) => {
+    state.settings.imageCount = Number(ev.target.value) || 1;
+    saveState(state);
+  });
+  el('optImageQuality').addEventListener('change', (ev) => {
+    state.settings.imageQuality = ev.target.value;
+    saveState(state);
+  });
+  el('optVideoModel').addEventListener('change', (ev) => {
+    getActiveProfile(state).videoModel = ev.target.value.trim();
+    saveState(state);
+  });
+  el('optVideoSize').addEventListener('change', (ev) => {
+    state.settings.videoSize = ev.target.value;
+    saveState(state);
+  });
+  el('optVideoSeconds').addEventListener('change', (ev) => {
+    state.settings.videoSeconds = Number(ev.target.value) || 4;
+    saveState(state);
+  });
+  el('optTtsModel').addEventListener('change', (ev) => {
+    getActiveProfile(state).ttsModel = ev.target.value.trim();
+    saveState(state);
+  });
+  el('optTtsVoice').addEventListener('change', (ev) => {
+    state.settings.ttsVoice = ev.target.value;
+    saveState(state);
+  });
+  el('optTtsSpeed').addEventListener('change', (ev) => {
+    state.settings.ttsSpeed = Number(ev.target.value) || 1;
+    saveState(state);
+  });
+
+  // Modals & Drawers
   el('btnOpenProviders').addEventListener('click', () => openProviderModal(state.activeProfileId));
   el('btnWelcomeConfigure').addEventListener('click', () => openProviderModal(state.activeProfileId));
   el('btnOpenBackup').addEventListener('click', openDrawer);
   el('btnDrawer').addEventListener('click', openDrawer);
   el('btnCloseDrawer').addEventListener('click', closeDrawer);
   el('drawerBackdrop').addEventListener('click', closeDrawer);
-
-  // Starters
-  document.querySelectorAll('.starter-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      const idx = card.dataset.starter;
-      const input = el('composerInput');
-      input.value = t(`starter${idx}Prompt`);
-      autoGrowComposer();
-      input.focus();
-    });
-  });
 
   // Composer
   const input = el('composerInput');
@@ -816,6 +1254,7 @@ function bindEvents() {
   el('btnSend').addEventListener('click', handleSend);
   el('btnStop').addEventListener('click', () => abortController?.abort());
   el('btnDismissError').addEventListener('click', hideError);
+  el('btnMic').addEventListener('click', toggleMicRecording);
 
   el('btnAttach').addEventListener('click', () => el('fileInput').click());
   el('fileInput').addEventListener('change', async (ev) => {
@@ -829,7 +1268,7 @@ function bindEvents() {
     renderAttachments();
   });
 
-  // Drag & drop files
+  // Drag & drop
   let dragDepth = 0;
   document.addEventListener('dragenter', (ev) => {
     if (ev.dataTransfer?.types?.includes('Files')) {
@@ -852,7 +1291,7 @@ function bindEvents() {
     await processFiles(ev.dataTransfer.files);
   });
 
-  // Message actions & code block copy
+  // Messages list actions
   el('messagesList').addEventListener('click', async (ev) => {
     const codeCopyBtn = ev.target.closest('[data-code-copy]');
     if (codeCopyBtn) {
@@ -860,6 +1299,14 @@ function bindEvents() {
       await navigator.clipboard.writeText(code);
       codeCopyBtn.textContent = t('copied');
       setTimeout(() => { codeCopyBtn.textContent = t('copy'); }, 1400);
+      return;
+    }
+
+    const pollBtn = ev.target.closest('[data-video-poll]');
+    if (pollBtn) {
+      const chat = getActiveChat(state);
+      const msg = chat?.messages.find((m) => m.id === pollBtn.dataset.msgId);
+      if (msg && !isBusy) await runVideoPolling(chat, msg, pollBtn.dataset.videoPoll);
       return;
     }
 
@@ -888,17 +1335,17 @@ function bindEvents() {
       if (!nextText) return;
       chat.messages[idx].content = nextText;
       chat.messages = chat.messages.slice(0, idx + 1);
-      const assistantMsg = makeMessage('assistant', '', { model: chat.model });
+      const assistantMsg = makeMessage('assistant', '', { mode: 'chat', model: chat.model });
       chat.messages.push(assistantMsg);
       editingMessageId = null;
       saveState(state);
-      await runGeneration(chat, assistantMsg);
+      await runChatGeneration(chat, assistantMsg);
     } else if (act === 'regen' && idx >= 0) {
       chat.messages = chat.messages.slice(0, idx);
-      const assistantMsg = makeMessage('assistant', '', { model: chat.model });
+      const assistantMsg = makeMessage('assistant', '', { mode: 'chat', model: chat.model });
       chat.messages.push(assistantMsg);
       saveState(state);
-      await runGeneration(chat, assistantMsg);
+      await runChatGeneration(chat, assistantMsg);
     } else if (act === 'fork' && idx >= 0) {
       const forked = createChat({
         profileId: chat.profileId,
@@ -924,17 +1371,11 @@ function bindEvents() {
     if (!preset) return;
     el('systemPromptInput').value = preset.prompt;
     const chat = getActiveChat(state);
-    if (chat) {
-      chat.systemPrompt = preset.prompt;
-      saveState(state);
-    }
+    if (chat) { chat.systemPrompt = preset.prompt; saveState(state); }
   });
   el('systemPromptInput').addEventListener('input', (ev) => {
     const chat = getActiveChat(state);
-    if (chat) {
-      chat.systemPrompt = ev.target.value;
-      saveState(state);
-    }
+    if (chat) { chat.systemPrompt = ev.target.value; saveState(state); }
   });
   el('paramTemp').addEventListener('input', (ev) => {
     state.settings.temperature = Number(ev.target.value);
@@ -954,6 +1395,12 @@ function bindEvents() {
   el('paramContext').addEventListener('change', (ev) => {
     state.settings.contextWindow = Math.max(2, Math.min(100, Number(ev.target.value) || 20));
     ev.target.value = String(state.settings.contextWindow);
+    saveState(state);
+  });
+  el('paramSttModel').addEventListener('change', (ev) => {
+    const val = ev.target.value.trim() || 'whisper-1';
+    getActiveProfile(state).sttModel = val;
+    state.settings.sttModel = val;
     saveState(state);
   });
   el('paramStream').addEventListener('change', (ev) => {
@@ -1011,14 +1458,12 @@ function bindEvents() {
   el('providerModalBackdrop').addEventListener('click', (ev) => {
     if (ev.target === el('providerModalBackdrop')) closeProviderModal();
   });
-
   el('profileList').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-profile-select]');
     if (!btn) return;
     const prof = state.profiles.find((p) => p.id === btn.dataset.profileSelect);
     if (prof) loadProfileIntoForm(prof);
   });
-
   el('btnAddProfile').addEventListener('click', () => {
     const fresh = createDefaultProfile('custom');
     fresh.name = `Custom ${state.profiles.length + 1}`;
@@ -1026,7 +1471,6 @@ function bindEvents() {
     loadProfileIntoForm(fresh);
     saveState(state);
   });
-
   el('btnDupProfile').addEventListener('click', () => {
     const draft = readDraftFromForm();
     const copy = createDefaultProfile(draft.providerId);
@@ -1035,7 +1479,6 @@ function bindEvents() {
     loadProfileIntoForm(copy);
     saveState(state);
   });
-
   el('btnDelProfile').addEventListener('click', () => {
     if (state.profiles.length <= 1) {
       setProviderStatus(t('cannotDeleteLastProfile'), 'err');
@@ -1043,14 +1486,11 @@ function bindEvents() {
     }
     if (!window.confirm(t('confirmDeleteProfile'))) return;
     state.profiles = state.profiles.filter((p) => p.id !== editingDraftProfileId);
-    if (state.activeProfileId === editingDraftProfileId) {
-      state.activeProfileId = state.profiles[0].id;
-    }
+    if (state.activeProfileId === editingDraftProfileId) state.activeProfileId = state.profiles[0].id;
     saveState(state);
     loadProfileIntoForm(state.profiles[0]);
     renderTopbarAndWelcome();
   });
-
   el('presetChips').addEventListener('click', (ev) => {
     const chip = ev.target.closest('[data-preset-id]');
     if (!chip) return;
@@ -1066,12 +1506,10 @@ function bindEvents() {
     renderPresetChips(preset.id);
     setProviderStatus('');
   });
-
   el('btnToggleKeyVis').addEventListener('click', () => {
     const keyInput = el('pfApiKey');
     keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
   });
-
   el('modelFilter').addEventListener('input', renderFetchedModelsList);
   el('fetchedModelsList').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-pick-model]');
@@ -1079,7 +1517,6 @@ function bindEvents() {
     el('pfModel').value = btn.dataset.pickModel;
     renderFetchedModelsList();
   });
-
   el('btnFetchModels').addEventListener('click', async () => {
     const btn = el('btnFetchModels');
     const draft = readDraftFromForm();
@@ -1100,7 +1537,6 @@ function bindEvents() {
       btn.textContent = t('fetchModels');
     }
   });
-
   el('btnTestConn').addEventListener('click', async () => {
     const btn = el('btnTestConn');
     const draft = readDraftFromForm();
@@ -1123,7 +1559,6 @@ function bindEvents() {
       btn.textContent = t('testConnection');
     }
   });
-
   el('providerForm').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const draft = readDraftFromForm();
@@ -1137,11 +1572,8 @@ function bindEvents() {
       }
     }
     const idx = state.profiles.findIndex((p) => p.id === draft.id);
-    if (idx >= 0) {
-      state.profiles[idx] = draft;
-    } else {
-      state.profiles.push(draft);
-    }
+    if (idx >= 0) state.profiles[idx] = draft;
+    else state.profiles.push(draft);
     state.activeProfileId = draft.id;
     const chat = getActiveChat(state);
     if (chat) {
@@ -1150,15 +1582,16 @@ function bindEvents() {
     }
     saveState(state);
     renderTopbarAndWelcome();
+    syncModeUi();
     renderProfileList();
     setProviderStatus(t('profileSaved'), 'ok');
-    setTimeout(closeProviderModal, 320);
+    setTimeout(closeProviderModal, 280);
   });
 
-  // Global keyboard shortcuts
+  // Keyboard shortcuts
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
-      if (isStreaming) abortController?.abort();
+      if (isBusy) abortController?.abort();
       else if (!el('providerModalBackdrop').hidden) closeProviderModal();
       else if (!el('paramsDrawer').hidden) closeDrawer();
       else el('quickSwitchMenu').hidden = true;
@@ -1180,7 +1613,6 @@ function registerServiceWorker() {
   }
 }
 
-/* Boot */
 setLang(state.settings.lang || 'fa');
 applyStaticI18n();
 bindEvents();

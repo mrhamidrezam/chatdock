@@ -1,3 +1,8 @@
+export const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536', '1792x1024', '1024x1792'];
+export const VIDEO_SIZES = ['1280x720', '720x1280', '1920x1080', '1024x1024'];
+export const VIDEO_SECONDS = [4, 5, 8, 10];
+export const TTS_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'];
+
 export const PROVIDERS = [
   {
     id: 'avalai',
@@ -13,6 +18,10 @@ export const PROVIDERS = [
       'claude-sonnet-4-5',
       'deepseek-chat'
     ],
+    imageModels: ['gpt-image-1', 'dall-e-3', 'imagen-3.0-generate-002', 'flux-pro'],
+    videoModels: ['sora-2', 'veo-3.1-generate-001', 'veo-3.0-generate-001', 'gen4_turbo'],
+    ttsModels: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd', 'gemini-2.5-flash-tts'],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -23,6 +32,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: true,
     defaultModels: ['gpt-4o-mini', 'gpt-4o', 'o4-mini', 'gpt-4.1-mini'],
+    imageModels: ['gpt-image-1', 'dall-e-3'],
+    videoModels: ['sora-2'],
+    ttsModels: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -33,6 +46,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: true,
     defaultModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    imageModels: ['imagen-3.0-generate-002'],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -48,6 +65,10 @@ export const PROVIDERS = [
       'openai/gpt-4o-mini',
       'deepseek/deepseek-r1'
     ],
+    imageModels: ['google/gemini-2.5-flash-image'],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: { 'X-Title': 'ChatDock' }
   },
   {
@@ -62,6 +83,10 @@ export const PROVIDERS = [
       'claude-3-5-haiku-20241022',
       'claude-opus-4-1-20250805'
     ],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -72,6 +97,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: true,
     defaultModels: ['deepseek-chat', 'deepseek-reasoner'],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -82,6 +111,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: true,
     defaultModels: ['llama-3.3-70b-versatile', 'qwen-qwq-32b', 'mixtral-8x7b-32768'],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-large-v3-turbo',
     extraHeaders: {}
   },
   {
@@ -92,6 +125,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: true,
     defaultModels: ['grok-3-mini', 'grok-3', 'grok-2-vision-1212'],
+    imageModels: ['grok-2-image-1212'],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -105,6 +142,10 @@ export const PROVIDERS = [
       'meta-llama/Llama-3.3-70B-Instruct-Turbo',
       'Qwen/Qwen2.5-72B-Instruct-Turbo'
     ],
+    imageModels: ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1.1-pro'],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -115,6 +156,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: false,
     defaultModels: ['qwen2.5:7b', 'llama3.2', 'gemma3:4b', 'deepseek-r1:8b'],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -125,6 +170,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: false,
     defaultModels: ['local-model'],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   },
   {
@@ -135,6 +184,10 @@ export const PROVIDERS = [
     protocol: 'openai',
     requiresKey: false,
     defaultModels: [],
+    imageModels: [],
+    videoModels: [],
+    ttsModels: [],
+    sttModel: 'whisper-1',
     extraHeaders: {}
   }
 ];
