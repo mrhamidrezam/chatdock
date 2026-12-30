@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chatdock-shell-v4';
+const CACHE_NAME = 'chatdock-shell-v5';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,9 @@ const SHELL_ASSETS = [
   './css/style.css',
   './js/i18n.js',
   './js/providers.js',
+  './js/highlight.js',
+  './js/math.js',
+  './js/pdf.js',
   './js/markdown.js',
   './js/api.js',
   './js/store.js',

@@ -1,3 +1,5 @@
+import { highlightCode, isPreviewableLang, normalizeLang } from './highlight.js';
+
 export function escapeHtml(str) {
   return String(str)
     .replaceAll('&', '&amp;')
@@ -48,13 +50,49 @@ export function splitThinking(rawText) {
   };
 }
 
-function renderInline(escaped) {
+function buildCodeBlockHtml(rawLang, rawCode, labels) {
+  const lang = normalizeLang(rawLang);
+  const safeLang = escapeHtml(lang);
+  const highlighted = highlightCode(rawCode, lang);
+  const previewBtn = isPreviewableLang(lang)
+    ? `<button type="button" class="md-code-btn md-code-preview-btn" data-code-preview="1" data-code-lang="${safeLang}">${escapeHtml(labels.preview)}</button>`
+    : '';
+  return (
+    `<div class="md-code-block" dir="ltr">` +
+      `<div class="md-code-head">` +
+        `<span class="md-code-lang">${safeLang}</span>` +
+        `<div class="md-code-actions">` +
+          previewBtn +
+          `<button type="button" class="md-code-btn" data-code-download="1" data-code-lang="${safeLang}">${escapeHtml(labels.download)}</button>` +
+          `<button type="button" class="md-code-btn" data-code-copy="1">${escapeHtml(labels.copy)}</button>` +
+        `</div>` +
+      `</div>` +
+      `<pre><code data-lang="${safeLang}">${highlighted}</code></pre>` +
+    `</div>`
+  );
+}
+
+function normalizeLabels(labels) {
+  if (typeof labels === 'string') {
+    return { copy: labels, preview: 'Preview', download: 'Download' };
+  }
+  return {
+    copy: labels?.copy || 'Copy',
+    preview: labels?.preview || 'Preview',
+    download: labels?.download || 'Download'
+  };
+}
+
+function renderInline(escaped, inlineMathBlocks) {
   const inlineCodes = [];
   let out = escaped.replace(/`([^`\n]+)`/g, (_, code) => {
     const idx = inlineCodes.length;
     inlineCodes.push(`<code class="md-inline-code" dir="ltr">${code}</code>`);
     return `\u0000IC${idx}\u0000`;
   });
+
+  // Restore inline math placeholders safely only outside inline code
+  out = out.replace(/\u0000IM(\d+)\u0000/g, (_, idx) => inlineMathBlocks[Number(idx)] || '');
 
   // Links [label](url) — strictly allow http/https/mailto
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label, rawUrl) => {
@@ -84,51 +122,73 @@ function splitTableRow(line) {
   return clean.split('|').map((cell) => cell.trim());
 }
 
-export function renderMarkdown(rawMd, copyLabel = 'Copy') {
+export function renderMarkdown(rawMd, rawLabels = 'Copy') {
+  const labels = normalizeLabels(rawLabels);
   const text = String(rawMd || '').replace(/\r\n/g, '\n');
   if (!text.trim()) return '';
 
-  // Extract fenced code blocks before escaping the rest.
+  // 1. Extract fenced code blocks FIRST so math/markdown inside code is untouched.
   const codeBlocks = [];
-  const placeholderText = text.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+  let src = text.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    const cleanLang = escapeHtml((lang || 'text').trim() || 'text');
-    const cleanCode = escapeHtml(code.replace(/\n$/, ''));
-    codeBlocks.push(
-      `<div class="md-code-block" dir="ltr">` +
-        `<div class="md-code-head">` +
-          `<span class="md-code-lang">${cleanLang}</span>` +
-          `<button type="button" class="md-code-copy" data-code-copy="1">${escapeHtml(copyLabel)}</button>` +
-        `</div>` +
-        `<pre><code>${cleanCode}</code></pre>` +
-      `</div>`
-    );
+    codeBlocks.push(buildCodeBlockHtml(lang, code.replace(/\n$/, ''), labels));
     return `\n\u0000CB${idx}\u0000\n`;
   });
 
-  // Handle an unclosed trailing code fence cleanly while streaming.
-  const openFenceIdx = placeholderText.indexOf('```');
-  let safeSource = placeholderText;
+  // Unclosed trailing code fence while streaming.
+  const openFenceIdx = src.indexOf('```');
   if (openFenceIdx !== -1) {
-    const before = placeholderText.slice(0, openFenceIdx);
-    const rest = placeholderText.slice(openFenceIdx + 3);
+    const before = src.slice(0, openFenceIdx);
+    const rest = src.slice(openFenceIdx + 3);
     const nl = rest.indexOf('\n');
     const lang = nl === -1 ? 'text' : rest.slice(0, nl).trim() || 'text';
     const body = nl === -1 ? '' : rest.slice(nl + 1);
     const idx = codeBlocks.length;
-    codeBlocks.push(
-      `<div class="md-code-block" dir="ltr">` +
-        `<div class="md-code-head">` +
-          `<span class="md-code-lang">${escapeHtml(lang)}</span>` +
-          `<button type="button" class="md-code-copy" data-code-copy="1">${escapeHtml(copyLabel)}</button>` +
-        `</div>` +
-        `<pre><code>${escapeHtml(body)}</code></pre>` +
-      `</div>`
-    );
-    safeSource = `${before}\n\u0000CB${idx}\u0000\n`;
+    codeBlocks.push(buildCodeBlockHtml(lang, body, labels));
+    src = `${before}\n\u0000CB${idx}\u0000\n`;
   }
 
-  const lines = escapeHtml(safeSource).split('\n');
+  // 2. Extract display math blocks: $$...$$ and \[...\]
+  const displayMathBlocks = [];
+  const stashDisplayMath = (_, tex) => {
+    const trimmed = String(tex || '').trim();
+    if (!trimmed) return '';
+    const idx = displayMathBlocks.length;
+    const safeTex = escapeHtml(trimmed);
+    displayMathBlocks.push(`<div class="md-math-block" dir="ltr" data-tex="${safeTex}">${safeTex}</div>`);
+    return `\n\u0000DM${idx}\u0000\n`;
+  };
+  src = src.replace(/\$\$([\s\S]+?)\$\$/g, stashDisplayMath);
+  src = src.replace(/\\\[([\s\S]+?)\\\]/g, stashDisplayMath);
+
+  // 3. Protect inline backtick code BEFORE extracting inline math so `$HOME` inside backticks stays literal.
+  const rawInlineCodes = [];
+  src = src.replace(/`([^`\n]+)`/g, (full) => {
+    const idx = rawInlineCodes.length;
+    rawInlineCodes.push(full);
+    return `\u0000RC${idx}\u0000`;
+  });
+
+  // 4. Extract inline math: \(...\) and strict $...$ (avoid matching $100 currency)
+  const inlineMathBlocks = [];
+  const stashInlineMath = (_, tex) => {
+    const trimmed = String(tex || '').trim();
+    if (!trimmed) return '';
+    const idx = inlineMathBlocks.length;
+    const safeTex = escapeHtml(trimmed);
+    inlineMathBlocks.push(`<span class="md-math-inline" dir="ltr" data-tex="${safeTex}">${safeTex}</span>`);
+    return `\u0000IM${idx}\u0000`;
+  };
+  src = src.replace(/\\\((.+?)\\\)/g, stashInlineMath);
+  src = src.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (full, tex) => {
+    if (/^\d+(?:[.,]\d+)?$/.test(tex.trim())) return full;
+    return stashInlineMath(full, tex);
+  });
+
+  // Restore raw inline backtick code so renderInline processes it normally.
+  src = src.replace(/\u0000RC(\d+)\u0000/g, (_, idx) => rawInlineCodes[Number(idx)] || '');
+
+  const lines = escapeHtml(src).split('\n');
   const html = [];
   let i = 0;
 
@@ -148,34 +208,39 @@ export function renderMarkdown(rawMd, copyLabel = 'Copy') {
       continue;
     }
 
-    // Horizontal rule
+    const dmMatch = /^\u0000DM(\d+)\u0000$/.exec(trimmed);
+    if (dmMatch) {
+      html.push(displayMathBlocks[Number(dmMatch[1])] || '');
+      i += 1;
+      continue;
+    }
+
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       html.push('<hr />');
       i += 1;
       continue;
     }
 
-    // Headings
     const hMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (hMatch) {
       const level = hMatch[1].length;
-      html.push(`<h${level} dir="auto">${renderInline(hMatch[2])}</h${level}>`);
+      html.push(`<h${level} dir="auto">${renderInline(hMatch[2], inlineMathBlocks)}</h${level}>`);
       i += 1;
       continue;
     }
 
-    // Blockquote
     if (trimmed.startsWith('&gt;')) {
       const quoteLines = [];
       while (i < lines.length && lines[i].trim().startsWith('&gt;')) {
         quoteLines.push(lines[i].trim().replace(/^&gt;\s?/, ''));
         i += 1;
       }
-      html.push(`<blockquote dir="auto">${quoteLines.map(renderInline).join('<br />')}</blockquote>`);
+      html.push(
+        `<blockquote dir="auto">${quoteLines.map((ln) => renderInline(ln, inlineMathBlocks)).join('<br />')}</blockquote>`
+      );
       continue;
     }
 
-    // Table
     if (i + 1 < lines.length && trimmed.includes('|') && isTableSeparator(lines[i + 1])) {
       const headers = splitTableRow(trimmed);
       i += 2;
@@ -184,12 +249,12 @@ export function renderMarkdown(rawMd, copyLabel = 'Copy') {
         rows.push(splitTableRow(lines[i].trim()));
         i += 1;
       }
-      const thead = headers.map((h) => `<th dir="auto">${renderInline(h)}</th>`).join('');
+      const thead = headers.map((h) => `<th dir="auto">${renderInline(h, inlineMathBlocks)}</th>`).join('');
       const tbody = rows
         .map(
           (row) =>
             `<tr>${headers
-              .map((_, idx) => `<td dir="auto">${renderInline(row[idx] || '')}</td>`)
+              .map((_, idx) => `<td dir="auto">${renderInline(row[idx] || '', inlineMathBlocks)}</td>`)
               .join('')}</tr>`
         )
         .join('');
@@ -197,35 +262,32 @@ export function renderMarkdown(rawMd, copyLabel = 'Copy') {
       continue;
     }
 
-    // Unordered list
     if (/^[-*+]\s+/.test(trimmed)) {
       const items = [];
       while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
-        items.push(`<li dir="auto">${renderInline(lines[i].trim().replace(/^[-*+]\s+/, ''))}</li>`);
+        items.push(`<li dir="auto">${renderInline(lines[i].trim().replace(/^[-*+]\s+/, ''), inlineMathBlocks)}</li>`);
         i += 1;
       }
       html.push(`<ul>${items.join('')}</ul>`);
       continue;
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(trimmed)) {
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(`<li dir="auto">${renderInline(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
+        items.push(`<li dir="auto">${renderInline(lines[i].trim().replace(/^\d+\.\s+/, ''), inlineMathBlocks)}</li>`);
         i += 1;
       }
       html.push(`<ol>${items.join('')}</ol>`);
       continue;
     }
 
-    // Paragraph
     const para = [];
     while (i < lines.length) {
       const cur = lines[i].trim();
       if (
         !cur ||
-        /^\u0000CB\d+\u0000$/.test(cur) ||
+        /^\u0000(?:CB|DM)\d+\u0000$/.test(cur) ||
         /^#{1,4}\s+/.test(cur) ||
         cur.startsWith('&gt;') ||
         /^[-*+]\s+/.test(cur) ||
@@ -235,7 +297,7 @@ export function renderMarkdown(rawMd, copyLabel = 'Copy') {
       ) {
         break;
       }
-      para.push(renderInline(cur));
+      para.push(renderInline(cur, inlineMathBlocks));
       i += 1;
     }
     if (para.length) {

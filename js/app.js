@@ -8,8 +8,11 @@ import {
   testConnection,
   transcribeAudio
 } from './api.js';
+import { getFileExtensionForLang, highlightCode, normalizeLang } from './highlight.js';
 import { applyDocumentDirection, getLang, setLang, t } from './i18n.js';
 import { escapeHtml, renderMarkdown, splitThinking } from './markdown.js';
+import { renderMathInElement } from './math.js';
+import { extractPdfText } from './pdf.js';
 import {
   IMAGE_SIZES,
   PROVIDERS,
@@ -58,6 +61,7 @@ let streamRenderQueued = false;
 let streamingAssistantMsgId = null;
 let mediaRecorder = null;
 let recordedChunks = [];
+let previewState = { code: '', lang: 'html' };
 
 const el = (id) => document.getElementById(id);
 
@@ -84,10 +88,27 @@ function populateStaticSelects() {
   el('optTtsVoice').innerHTML = TTS_VOICES.map((v) => `<option value="${v}">${v}</option>`).join('');
 }
 
+function updateTokenEstimate() {
+  const estEl = el('composerTokenEst');
+  if (!estEl) return;
+  let totalChars = el('composerInput').value.length;
+  for (const a of pendingAttachments) {
+    if (a.kind === 'text' && a.text) totalChars += a.text.length;
+  }
+  const approx = Math.ceil(totalChars / 4);
+  if (approx >= 100) {
+    estEl.textContent = t('approxTokens', { count: approx.toLocaleString('en-US') });
+    estEl.hidden = false;
+  } else {
+    estEl.hidden = true;
+  }
+}
+
 function updateSendButtonState() {
   if (isBusy) return;
   const hasInput = Boolean(el('composerInput').value.trim()) || pendingAttachments.length > 0;
   el('btnSend').disabled = !hasInput;
+  updateTokenEstimate();
 }
 
 function syncModeUi() {
@@ -461,7 +482,8 @@ function renderMessages({ scrollBottom = false } = {}) {
             bodyHtml += `<div class="msg-content" dir="auto"><strong>${escapeHtml(t('errorPrefix'))}:</strong> ${escapeHtml(msg.error)}</div>`;
           } else {
             if (split.content) {
-              bodyHtml += `<div class="msg-content">${renderMarkdown(split.content, t('copy'))}${isLive && msg.mode === 'chat' ? '<span class="stream-cursor"></span>' : ''}</div>`;
+              const mdLabels = { copy: t('copy'), preview: t('preview'), download: t('downloadCode') };
+              bodyHtml += `<div class="msg-content">${renderMarkdown(split.content, mdLabels)}${isLive && msg.mode === 'chat' ? '<span class="stream-cursor"></span>' : ''}</div>`;
             } else if (isLive && msg.mode === 'chat') {
               bodyHtml += `<div class="msg-content"><span class="stream-cursor"></span></div>`;
             } else if (isLive && msg.mode === 'image') {
@@ -502,6 +524,16 @@ function renderMessages({ scrollBottom = false } = {}) {
     .join('');
 
   if (scrollBottom || nearBottom) viewport.scrollTop = viewport.scrollHeight;
+  renderMathInElement(list);
+  updateScrollBottomButton();
+}
+
+function updateScrollBottomButton() {
+  const viewport = el('chatViewport');
+  const btn = el('btnScrollBottom');
+  if (!viewport || !btn) return;
+  const distance = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+  btn.hidden = distance <= 160;
 }
 
 function renderAttachments() {
@@ -524,7 +556,67 @@ function renderAttachments() {
     .join('');
 }
 
+function renderQuickModelList() {
+  const activeProfile = getActiveProfile(state);
+  const modelSection = el('quickModelSection');
+  const modelListEl = el('quickModelList');
+  if (!activeProfile) {
+    modelSection.hidden = true;
+    modelListEl.innerHTML = '';
+    return;
+  }
+
+  modelSection.hidden = false;
+  const preset = getProviderPreset(activeProfile.providerId);
+  const chat = getActiveChat(state);
+  const currentModel = (chat?.model || activeProfile.model || '').trim();
+  const pool = [...new Set([...(activeProfile.models || []), ...(preset.defaultModels || []), currentModel].filter(Boolean))];
+  const query = el('quickModelSearch').value.trim();
+  const qLow = query.toLowerCase();
+  const filtered = qLow ? pool.filter((m) => m.toLowerCase().includes(qLow)) : pool;
+
+  let html = filtered
+    .slice(0, 120)
+    .map(
+      (m) =>
+        `<button type="button" class="popover-model-btn${m === currentModel ? ' active' : ''}" data-quick-model="${escapeHtml(m)}">` +
+          `<span>${escapeHtml(m)}</span>` +
+          (m === currentModel ? '<span class="dot-status ready"></span>' : '') +
+        `</button>`
+    )
+    .join('');
+
+  if (query && !pool.some((m) => m.toLowerCase() === qLow)) {
+    html =
+      `<button type="button" class="popover-model-btn" data-quick-model="${escapeHtml(query)}">` +
+        `<span>${escapeHtml(t('useCustomModel', { model: query }))}</span>` +
+      `</button>` +
+      html;
+  }
+
+  modelListEl.innerHTML = html || `<div class="empty-list">—</div>`;
+}
+
+function selectModelQuick(modelId) {
+  const clean = String(modelId || '').trim();
+  const activeProfile = getActiveProfile(state);
+  if (!clean || !activeProfile) return;
+  activeProfile.model = clean;
+  if (!Array.isArray(activeProfile.models)) activeProfile.models = [];
+  if (!activeProfile.models.includes(clean)) activeProfile.models.unshift(clean);
+  const chat = getActiveChat(state);
+  if (chat) {
+    chat.profileId = activeProfile.id;
+    chat.model = clean;
+  }
+  el('quickModelSearch').value = '';
+  el('quickSwitchMenu').hidden = true;
+  saveState(state);
+  renderTopbarAndWelcome();
+}
+
 function renderQuickSwitchMenu() {
+  renderQuickModelList();
   const list = el('quickSwitchList');
   if (!state.profiles.length) {
     list.innerHTML = `<div class="empty-list">${escapeHtml(t('noSavedProfiles'))}</div>`;
@@ -580,7 +672,9 @@ function renderAll({ scrollBottom = false } = {}) {
 function autoGrowComposer() {
   const input = el('composerInput');
   input.style.height = 'auto';
-  input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+  const nextHeight = Math.min(input.scrollHeight, 200);
+  input.style.height = `${nextHeight}px`;
+  input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
 }
 
 function setBusyUi(active) {
@@ -947,15 +1041,39 @@ async function toggleMicRecording() {
 
 /* Attachments */
 async function processFiles(fileList) {
+  const statusEl = el('micStatusText');
   for (const file of Array.from(fileList || [])) {
-    if (file.size > MAX_ATTACHMENT_BYTES) {
+    const lower = (file.name || '').toLowerCase();
+    const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : '';
+    const isPdf = file.type === 'application/pdf' || ext === '.pdf';
+
+    if (!isPdf && file.size > MAX_ATTACHMENT_BYTES) {
       showError(t('fileTooLarge'));
       continue;
     }
-    const lower = (file.name || '').toLowerCase();
-    const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : '';
+    if (isPdf && file.size > 15 * 1024 * 1024) {
+      showError(t('fileTooLarge'));
+      continue;
+    }
 
-    if (file.type.startsWith('image/')) {
+    if (isPdf) {
+      statusEl.hidden = false;
+      statusEl.textContent = t('readingPdf');
+      try {
+        const res = await extractPdfText(file);
+        if (!res.text) {
+          showError(`${file.name}: ${t('pdfError')}`);
+        } else {
+          const suffix = res.truncated ? ` (${res.pagesExtracted}/${res.totalPages}p)` : ` (${res.pagesExtracted}p)`;
+          pendingAttachments.push({ kind: 'text', name: `${file.name}${suffix}`, text: res.text });
+        }
+      } catch (err) {
+        showError(`${t('pdfError')}: ${err?.message || file.name}`);
+      } finally {
+        statusEl.hidden = true;
+        statusEl.textContent = '';
+      }
+    } else if (file.type.startsWith('image/')) {
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
@@ -972,6 +1090,35 @@ async function processFiles(fileList) {
   }
   renderAttachments();
   updateSendButtonState();
+}
+
+/* Sandboxed HTML/SVG Live Preview Modal */
+function openPreviewModal(rawCode, rawLang) {
+  const lang = normalizeLang(rawLang);
+  previewState = { code: String(rawCode || ''), lang };
+  el('previewLangBadge').textContent = lang;
+  const frame = el('previewFrame');
+
+  if (lang === 'svg') {
+    frame.setAttribute('sandbox', '');
+    frame.srcdoc =
+      `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:#fff;padding:16px;box-sizing:border-box}svg{max-width:100%;max-height:100%}</style></head><body>${previewState.code}</body></html>`;
+  } else {
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.srcdoc = previewState.code;
+  }
+
+  el('previewSourceCode').innerHTML = highlightCode(previewState.code, lang);
+  frame.hidden = false;
+  el('previewSourcePre').hidden = true;
+  el('btnPreviewRendered').classList.add('active');
+  el('btnPreviewSource').classList.remove('active');
+  el('previewModalBackdrop').hidden = false;
+}
+
+function closePreviewModal() {
+  el('previewModalBackdrop').hidden = true;
+  el('previewFrame').srcdoc = '';
 }
 
 /* Provider Modal */
@@ -1211,10 +1358,51 @@ function bindEvents() {
     ev.stopPropagation();
     const menu = el('quickSwitchMenu');
     if (menu.hidden) {
+      el('quickModelSearch').value = '';
       renderQuickSwitchMenu();
       menu.hidden = false;
+      if (getActiveProfile(state)) {
+        setTimeout(() => el('quickModelSearch').focus(), 20);
+      }
     } else menu.hidden = true;
   });
+  el('quickModelSearch').addEventListener('input', renderQuickModelList);
+  el('quickModelSearch').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const typed = ev.target.value.trim();
+      if (typed) selectModelQuick(typed);
+    }
+  });
+  el('quickModelList').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-quick-model]');
+    if (!btn) return;
+    selectModelQuick(btn.dataset.quickModel);
+  });
+  el('quickRefreshModels').addEventListener('click', async () => {
+    const activeProfile = getActiveProfile(state);
+    if (!activeProfile) return;
+    const btn = el('quickRefreshModels');
+    btn.disabled = true;
+    btn.textContent = '...';
+    try {
+      const models = await fetchModels(activeProfile);
+      activeProfile.models = models;
+      saveState(state);
+      renderQuickModelList();
+    } catch (err) {
+      showError(`${t('modelsFetchError')}: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('refreshModels');
+    }
+  });
+  el('chatViewport').addEventListener('scroll', updateScrollBottomButton);
+  el('btnScrollBottom').addEventListener('click', () => {
+    const vp = el('chatViewport');
+    vp.scrollTo({ top: vp.scrollHeight, behavior: 'smooth' });
+  });
+  el('btnQuickManage').addEventListener('click', () => openProviderModal(state.activeProfileId));
   el('quickSwitchList').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-quick-profile]');
     if (!btn) return;
@@ -1231,7 +1419,6 @@ function bindEvents() {
     renderTopbarAndWelcome();
     syncModeUi();
   });
-  el('btnQuickManage').addEventListener('click', () => openProviderModal(state.activeProfileId));
   document.addEventListener('click', (ev) => {
     if (!ev.target.closest('.switcher-wrap')) el('quickSwitchMenu').hidden = true;
   });
@@ -1375,6 +1562,24 @@ function bindEvents() {
 
   // Messages list actions
   el('messagesList').addEventListener('click', async (ev) => {
+    const codePreviewBtn = ev.target.closest('[data-code-preview]');
+    if (codePreviewBtn) {
+      const codeEl = codePreviewBtn.closest('.md-code-block')?.querySelector('code');
+      const code = codeEl?.textContent || '';
+      const lang = codePreviewBtn.dataset.codeLang || codeEl?.dataset.lang || 'html';
+      openPreviewModal(code, lang);
+      return;
+    }
+
+    const codeDownloadBtn = ev.target.closest('[data-code-download]');
+    if (codeDownloadBtn) {
+      const codeEl = codeDownloadBtn.closest('.md-code-block')?.querySelector('code');
+      const code = codeEl?.textContent || '';
+      const lang = codeDownloadBtn.dataset.codeLang || codeEl?.dataset.lang || 'txt';
+      downloadText(`snippet.${getFileExtensionForLang(lang)}`, code, 'text/plain;charset=utf-8');
+      return;
+    }
+
     const codeCopyBtn = ev.target.closest('[data-code-copy]');
     if (codeCopyBtn) {
       const code = codeCopyBtn.closest('.md-code-block')?.querySelector('code')?.textContent || '';
@@ -1678,10 +1883,37 @@ function bindEvents() {
     setTimeout(closeProviderModal, 280);
   });
 
+  // Preview modal events
+  el('btnClosePreview').addEventListener('click', closePreviewModal);
+  el('previewModalBackdrop').addEventListener('click', (ev) => {
+    if (ev.target === el('previewModalBackdrop')) closePreviewModal();
+  });
+  el('btnPreviewRendered').addEventListener('click', () => {
+    el('previewFrame').hidden = false;
+    el('previewSourcePre').hidden = true;
+    el('btnPreviewRendered').classList.add('active');
+    el('btnPreviewSource').classList.remove('active');
+  });
+  el('btnPreviewSource').addEventListener('click', () => {
+    el('previewFrame').hidden = true;
+    el('previewSourcePre').hidden = false;
+    el('btnPreviewSource').classList.add('active');
+    el('btnPreviewRendered').classList.remove('active');
+  });
+  el('btnPreviewCopy').addEventListener('click', async () => {
+    await navigator.clipboard.writeText(previewState.code);
+    el('btnPreviewCopy').textContent = t('copied');
+    setTimeout(() => { el('btnPreviewCopy').textContent = t('copy'); }, 1400);
+  });
+  el('btnPreviewDownload').addEventListener('click', () => {
+    downloadText(`preview.${getFileExtensionForLang(previewState.lang)}`, previewState.code, 'text/plain;charset=utf-8');
+  });
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
       if (isBusy) abortController?.abort();
+      else if (!el('previewModalBackdrop').hidden) closePreviewModal();
       else if (!el('providerModalBackdrop').hidden) closeProviderModal();
       else if (!el('paramsDrawer').hidden) closeDrawer();
       else el('quickSwitchMenu').hidden = true;

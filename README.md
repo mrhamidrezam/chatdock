@@ -31,7 +31,7 @@ No proxy server, no tracking, no accounts. Requests travel directly from your br
 
 ## Multimodal Modes
 
-- **Chat (`/chat/completions` & `/messages`)**: SSE streaming, collapsible `<think>` / `reasoning_content` / `thinking_delta` blocks, inline image & code/text attachments, multimodal generated-image rendering, edit/resend, regenerate, fork, search, pin, and Markdown export.
+- **Chat (`/chat/completions` & `/messages`)**: SSE streaming, collapsible `<think>` / `reasoning_content` / `thinking_delta` blocks, syntax-highlighted code blocks with Copy & Download, **sandboxed live HTML/SVG preview** (like Claude Artifacts), lazy **LaTeX math rendering (KaTeX)** for `$$...$$` / `\(...\)`, **direct header model switcher**, **client-side PDF text extraction**, image/code attachments, multimodal generated-image rendering, edit/resend, regenerate, fork, search, pin, and Markdown export.
 - **Image Studio (`/images/generations` & `/images/edits`)**: Generate up to 4 images per prompt or attach a reference image to edit, choose size/quality, view inline gallery, and download PNG.
 - **Video Studio (`/videos`)**: Async video job submission, live status polling & progress bar, retryable **Check status** button using persisted job IDs, inline MP4 player, and download. *(Requires a provider exposing `/videos`, such as AvalAI or OpenAI.)*
 - **Audio TTS & Mic STT (`/audio/speech` & `/audio/transcriptions`)**: Text-to-speech with selectable voice/speed, inline audio player + MP3 download, plus one-click microphone recording in the composer to transcribe directly into the prompt box.
